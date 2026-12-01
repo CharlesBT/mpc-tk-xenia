@@ -68,7 +68,6 @@ namespace xt
 		dsp56k::Peripherals56303 m_periphX;
 		dsp56k::Memory m_memory;
 		dsp56k::DSP m_dsp;
-		dsp56k::TWord m_memoryBuffer[dsp56k::Memory::calcMemSize(g_pMemSize, g_xyMemSize, g_bridgedAddr)]{0};
 
 		bool m_haveSentTXtoDSP = false;
 		uint32_t m_hdiHF01 = 0;	// uc => DSP

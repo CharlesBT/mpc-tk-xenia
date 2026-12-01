@@ -17,8 +17,7 @@ namespace dsp56k
 
 		uint8_t* reserveAddressRange(size_t _byteSize) { return nullptr; }
 		bool createBackingStore(size_t _byteSize) { return false; }
-		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr) { return nullptr; }
-		bool unmapRegion(void* _addr) { return false; }
+		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr, bool _lockPages = true) { return nullptr; }
 		void releaseAll() {}
 	};
 #else
@@ -51,11 +50,14 @@ namespace dsp56k
 		// _backingByteOffset: offset into the backing store
 		// _byteSize: number of bytes to map
 		// _targetAddr: desired virtual address (must be within reserved range)
+		// _lockPages: keep the mapped pages resident on POSIX when possible
 		// Returns the mapped address on success, nullptr on failure
-		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr);
+		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr, bool _lockPages = true);
 
+#ifdef _WIN32
 		// Unmap a previously mapped region
 		bool unmapRegion(void* _addr);
+#endif
 
 		// Release all resources (unmaps, frees address range, closes backing store)
 		void releaseAll();

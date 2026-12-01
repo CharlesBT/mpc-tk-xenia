@@ -24,6 +24,7 @@ mode (the XT's power-on state): the multi, wave editor and Global menu are not e
   ROM banks A and B (up to 64 banks of 256 sounds). The BANKS page lists ten banks a page and 30 sounds a page; BANK, PRESET and MIDI program change and bank
   select reach them too. A project saved on a user sound keeps that sound even if the bank file changes later.
 - **RANDOM** picks a random sound from every loaded bank.
+- **Tempo sync:** set **Arp Tempo** to **External** to follow the MPC transport. Xenia also accepts incoming MIDI clock when the host clock is inactive.
 - **Named favourites in MPC's PRESET list**: **+ FAV** opens an on-screen keyboard with the sound's name; edit it and SAVE to store the sound with your edits (up to 64), pick it from the PRESET list on the track or from a
   pad, **− FAV** removes the favourite that is picked.
 - **Projects saved with 0.1.x still load** with their sound and edits. The parameter order is unchanged, so automation and Q-Link assignments carry over;

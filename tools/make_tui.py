@@ -9,12 +9,13 @@ controls, at most four blocks per sub-tab (more blocks -> sub-tabs with the same
     python3 tools/make_tui.py              # -> skins/   (build-sdk.sh copies it to Plugin Skins/)
     python3 tools/make_tui.py --preview    # also docs/skin-preview/<tab>.png, composed offline (Titillium at the MPC's text scale)"""
 import hashlib, json, os, re, shutil, sys
+from pathlib import Path
 import xenia_knobs as K
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.environ.get("XENIA_SKIN_OUT", os.path.join(ROOT, "skins"))
-PREVIEW = os.path.join(ROOT, "docs", "skin-preview")
+PREVIEW = os.environ.get("XENIA_PREVIEW_OUT", os.path.join(ROOT, "docs", "skin-preview"))
 VST_IMG = os.path.join(ROOT, "vst", "images")
 LIB = os.path.join(ROOT, "vst", "fonts")
 TIT = os.path.join(ROOT, "tools", "fonts", "TitilliumWeb-SemiBold.ttf")
@@ -114,6 +115,15 @@ def text_style(h, colour, just="horizontallyCentred verticallyCentred", style="S
             "justification": just, "case": "Original"}
 
 
+def image(name, b, file="", colour="0"):
+    return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": file}, b)
+
+
+def fixed_label(name, b, caption, px, colour):
+    return entry(name, "Label", {"version": 1, "textStyle": text_style(round(px / TUI_PX), colour, style="Bold"),
+                                "type": "Text", "handleName": "Data", "text": caption}, b)
+
+
 def label(b, key, h=20, colour=None, just="horizontallyCentred verticallyCentred", style="SemiBold"):
     colour = colour or T("ff26160a", "ffdcdcd6")   # value print on the panel: dark on orange, light grey on black
     return entry("label", "Label", {"version": 1, "textStyle": text_style(h, colour, just, style), "type": "Value", "handleName": "Data"}, b, P(key))
@@ -121,17 +131,19 @@ def label(b, key, h=20, colour=None, just="horizontallyCentred verticallyCentred
 
 KNOB = 72                     # the drawn knob (tools/xenia_knobs.py): the cone with a value fill ring, at 72 px
 BIG = 104                     # Play 1-4 on PLAY
-DIAL, DIAL_FRAMES = 240, 64   # PLAY's red data dial (240 x 64 frames: under the MPC's 16384 px image height)
+DIAL, DIAL_FRAMES = 240, 64   # The 15,360 px strip fits within the MPC's 16,384 px limit.
+KNOB_FRAMES = 101
 FOCUS = {"version": 1, "backgroundColour": "00000000", "outlineColour": "ff1676b2", "backgroundInset": 4.0, "outlineThickness": 2.0}
 
 
 def definitions():
-    def knob_def(strip, size=KNOB, frames=101):
+    def knob_def(strip, size=KNOB, frames=KNOB_FRAMES):
         return component([
             entry("focus", "Focus", FOCUS, "-6 -6 %d %d" % (size + 12, size + 12), visible="WhenFocussed"),
             entry("knob", "Knob", {"version": 3, "knobType": "FilmStrip", "filmStrip": strip, "numFrames": frames, "invert": False,
                                    "dragOrientation": "Vertical", "handleName": "Data"}, "0 0 %d %d" % (size, size)),
         ], actions=[act("Mouse Down", "Q-Link"), act("Double Click", "Show Overlay", "knob overlay"), act("Enter Pressed", "Show Overlay", "knob overlay")])
+
     knob = knob_def("knob_xt.png")
     knob_overlay = component([entry("overlay", "KnobOverlay", Obj(
         ("version", 2), ("version", 1),
@@ -222,19 +234,15 @@ def arrow_image(w, h, direction, lit):
     return im
 
 
-def list_key(w, h, caption, lit, size=15):
-    """A pick-list row: an olive cell, lit = the current choice (blue, white text)."""
+def list_key(w, h, lit):
+    """Share full-size button images across rows and leave the caption visible underneath."""
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     if lit:
-        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=LCD_INK, outline=LCD, width=2)   # LCD inverse: the current choice
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, outline=LCD_INK, width=3)
+        d.ellipse((9, h // 2 - 3, 15, h // 2 + 3), fill=LCD_INK)
     else:
-        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=LCD, outline=LCD_EDGE, width=1)
-    f = F(size, TIT_B)
-    while f.getlength(caption) > w - 10 and size > 10:
-        size -= 1
-        f = F(size, TIT_B)
-    d.text((w // 2, h // 2), caption, font=f, fill=(198, 222, 86) if lit else LCD_INK, anchor="mm")
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, outline=LCD_EDGE)
     return im
 
 
@@ -243,13 +251,12 @@ def knob_strip():
     Classic fills red (and the XT's red caps, Cutoff and Wavetable, get a red top), the Shadow Edition fills teal."""
     K.FILL = T((226, 52, 44), TEAL)
     K.TRACK, K.TRACK_HI, K.SHADOW = T(((150, 70, 0), (255, 196, 110), (90, 40, 0)), ((14, 14, 16), (90, 96, 100), (0, 0, 0)))
-    save(K.knob_strip(KNOB), "knob_xt.png")
-    save(K.knob_strip(BIG), "knob_xt_big.png")
+    save(K.knob_strip(KNOB, frames=KNOB_FRAMES), "knob_xt.png")
+    save(K.knob_strip(BIG, frames=KNOB_FRAMES), "knob_xt_big.png")
     if THEME == "classic":
         K.FILL_RED = (255, 196, 60)
-        save(K.knob_strip(KNOB, red=True), "knob_xt_red.png")
+        save(K.knob_strip(KNOB, frames=KNOB_FRAMES, red=True), "knob_xt_red.png")
     save(K.dial_strip(DIAL, frames=DIAL_FRAMES), "dial_xt.png")
-    return "knob_xt.png"
 
 
 CLEAR = "clear.png"
@@ -260,9 +267,10 @@ class Page:
     def __init__(self, name, fn, sub=0):
         self.name, self.fn, self.sub = name, fn, sub
         self.kids, self.groups, self.qrows = [], [], []
+        self.art = []
 
-    def tab(self, bgfile):
-        kids = [entry("bg", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": bgfile}, "0 0 1280 628")] + self.kids
+    def tab(self, background):
+        kids = [background] + self.kids
         return {"version": 1, "tabName": self.name, "fnKeyIndex": self.fn, "fnKeySubIndex": self.sub,
                 "componentDefinition": component(kids, background=bg("ffe07400")), "qlinkBoundsData": self.groups}
 
@@ -317,8 +325,29 @@ def key_button(kids, key, cx, cy, caption, w=108, h=84, r=22, size=15):
 PICK_DEFS = {}
 
 
+def list_panel_art(w, h):
+    rim = T("ff6064b0", "ff3c687a")
+    fill = T("ffa0a6f0", "ff8ec6d6")
+    radius = 8
+    corners = Image.new("RGBA", (32, 32))
+    d = ImageDraw.Draw(corners)
+    d.rounded_rectangle((0, 0, 31, 31), radius, fill="#" + rim[2:])
+    d.rounded_rectangle((2, 2, 29, 29), radius - 1, fill="#" + fill[2:])
+    kids = [
+        image("panel rim vertical", "8 0 %d %d" % (w - 16, h), colour=rim),
+        image("panel rim horizontal", "0 8 %d %d" % (w, h - 16), colour=rim),
+        image("panel fill vertical", "8 2 %d %d" % (w - 16, h - 4), colour=fill),
+        image("panel fill horizontal", "2 8 %d %d" % (w - 4, h - 16), colour=fill),
+    ]
+    for i, (sx, sy, x, y) in enumerate(((0, 0, 0, 0), (24, 0, w - 8, 0),
+                                        (0, 24, 0, h - 8), (24, 24, w - 8, h - 8))):
+        art = corners.crop((sx, sy, sx + radius, sy + radius))
+        kids.append(image("panel corner %d" % i, "%d %d 8 8" % (x, y), save(art, "list_corner_%d.png" % i)))
+    return kids
+
+
 def pick_panel(key, opts):
-    """A drawn pick-list for the choice `key`: a panel with one radio Button per option (text baked in) and a close key, shown only
+    """A pick-list for the choice `key`: a panel with one radio Button per option and a close key, shown only
     while ui_open == its popup index + 1. Shared per option list. Centred on the page; columns grow to fit the height."""
     n = POPUPS.index(key)
     hdr, gap = 46, 4
@@ -331,20 +360,22 @@ def pick_panel(key, opts):
     pw, ph = cols * (cw + gap) + gap + 12, hdr + rows * (ch + gap) + gap + 10
     ck = T("list", "dklist") + "_%d_%s" % (len(opts), hashlib.md5("|".join(opts).encode()).hexdigest()[:8])
     if ck not in PICK_DEFS:
-        im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, pw - 1, ph - 1), 8, fill=T((96, 100, 176), (60, 104, 122)))     # the lens glass of the skin: a thin rim,
-        d.rounded_rectangle((2, 2, pw - 3, ph - 3), 7, fill=T((160, 166, 240), (142, 198, 214)))  # periwinkle (Classic) / cyan (Shadow)
-        d.text((16, hdr // 2 + 1), "SELECT", font=F(19, os.path.join(LIB, "LiberationSans-BoldItalic.ttf")), fill=T((30, 32, 84), (16, 52, 66)), anchor="lm")
-        kids = [entry("panel", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": save(im, ck + "_bg.png")}, "0 0 %d %d" % (pw, ph))]
-        size = 16 if cw >= 200 else 14
+        kids = list_panel_art(pw, ph)
+        kids.append(fixed_label("heading", "8 0 86 %d" % hdr, "SELECT", 19, T("ff1e2054", "ff103442")))
+        on = save(list_key(cw, ch, True), "list_%dx%d_on.png" % (cw, ch))
+        off = save(list_key(cw, ch, False), "list_%dx%d_off.png" % (cw, ch))
         for i, o in enumerate(opts):
             r, c = i % rows, i // rows                 # down the columns
-            on = save(list_key(cw, ch, o, True, size), "%s_%d_on.png" % (ck, i))
-            off = save(list_key(cw, ch, o, False, size), "%s_%d_off.png" % (ck, i))
+            x, y = 8 + gap + c * (cw + gap), hdr + r * (ch + gap)
+            rect = "%d %d %d %d" % (x, y, cw, ch)
+            size = 16 if cw >= 200 else 14
+            while F(size, TIT_B).getlength(o) > cw - 40 and size > 10:
+                size -= 1
+            kids.append(image("cell %d" % i, "%d %d %d %d" % (x + 1, y + 1, cw - 2, ch - 2), colour="ffb6ce48"))
+            kids.append(fixed_label("caption %d" % i, "%d %d %d %d" % (x + 20, y, cw - 40, ch), o, size, "ff161a08"))
+            # Keep the button above its label, with the original full touch bounds.
             kids.append(entry("opt %d" % i, "Button", {"version": 2, "onImage": on, "offImage": off, "buttonId": i, "numButtonsInGroup": len(opts),
-                                                        "handleName": "Data", "gestureBehaviour": GESTURE},
-                              "%d %d %d %d" % (8 + gap + c * (cw + gap), hdr + r * (ch + gap), cw, ch)))
+                                                        "handleName": "Data", "gestureBehaviour": GESTURE}, rect))
         xon = save(key_image(56, 34, "X", True, 18), "x_on.png")
         xoff = save(key_image(56, 34, "X", False, 18), "x_off.png")
         kids.append(entry("close", "Button", {"version": 2, "onImage": xon, "offImage": xoff, "buttonId": 0, "numButtonsInGroup": UI_STEPS,
@@ -633,6 +664,47 @@ def panel(art, logo=False):
     art = Image.composite(red, art, ImageChops.multiply(rings, orange))
     art = Image.composite(cream, art, ImageChops.multiply(sweeps, orange))
     return art
+
+
+def tab_art(arts):
+    """Keep one unprinted chassis per theme and crop the exact differences by tab."""
+    chassis = ImageEnhance.Brightness(Image.open(os.path.join(ROOT, "skin", "parts", "bg.png")).convert("RGB")).enhance(1.3)
+    chassis = panel(chassis)
+    w, h = chassis.size
+    header = (0, 0, w, 114)
+    chassis.paste(arts["OSC"].crop(header), header)
+    base = image("chassis", "0 0 %d %d" % (w, h), save(chassis, "chassis.png"))
+    layers = {}
+    for name, art in arts.items():
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        if name == "PLAY":  # PLAY uses a different, flat chassis and a large printed LCD.
+            layers[name] = [image("bg", "0 0 %d %d" % (w, h), save(art, "bg_play.png"))]
+            continue
+        layers[name] = [base]
+        diff = ImageChops.difference(chassis, art)
+        red, green, blue = diff.split()
+        mask = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        for top in range(0, h, 64):
+            bottom = min(top + 64, h)
+            band = mask.crop((0, top, w, bottom))
+            used = [x for x, value in enumerate(band.getprojection()[0]) if value]
+            if not used:
+                continue
+            # Combine neighboring details to keep the number of Image widgets low.
+            starts = [used[0]]
+            ends = []
+            for left, right in zip(used, used[1:]):
+                if right - left > 64:
+                    ends.append(left + 1)
+                    starts.append(right)
+            ends.append(used[-1] + 1)
+            for left, right in zip(starts, ends):
+                _, y0, _, y1 = band.crop((left, 0, right, bottom - top)).getbbox()
+                rect = (left, top + y0, right, top + y1)
+                asset = save(art.crop(rect), "bg_%s_%d_%d.png" % (slug, left, top + y0))
+                layers[name].append(image("print %d %d" % (left, top + y0),
+                                          "%d %d %d %d" % (left, top + y0, right - left, y1 - y0), asset))
+    return layers
 
 
 _LUTS = {}
@@ -928,12 +1000,39 @@ def sample_text(key):
     return str(p.get("default", ""))
 
 
-def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
+def preview_image(im, data, rect):
+    x, y, w, h = rect
+    colour = data.get("colour", "0").zfill(8)
+    if colour != "00000000":
+        im.alpha_composite(Image.new("RGBA", (w, h), "#" + colour[2:] + colour[:2]), (x, y))
+    if data["image"]:
+        art = Image.open(os.path.join(OUT, data["image"])).convert("RGBA")
+        im.alpha_composite(art.resize((w, h)) if art.size != (w, h) else art, (x, y))
+
+
+def preview_label(d, data, rect, caption):
+    x, y, w, h = rect
+    ts = data["textStyle"]
+    centre = "horizontallyCentred" in ts["justification"]
+    colour = "#" + ts["colour"][2:]
+    font = TIT_B if ts["font"]["style"] == "Bold" else TIT
+    factor = TUI_PX if data["type"] == "Text" else TUI_PX * 1.25
+    f = F(max(1, int(ts["font"]["height"] * factor)), font)
+    if f.getlength(caption) > w:
+        while caption and f.getlength(caption + "...") > w:
+            caption = caption[:-1]
+        caption = caption.rstrip() + "..."
+    d.text((x + w / 2 if centre else x + 2, y + h / 2), caption, font=f, fill=colour, anchor="mm" if centre else "lm")
+
+
+def preview(pages, defs, open_list=None, suffix="", keyboard=False):
     os.makedirs(PREVIEW, exist_ok=True)
     for p in pages:
         if p.sub:
             continue
-        im = Image.open(os.path.join(OUT, arts[p.name])).convert("RGBA")
+        im = Image.new("RGBA", (1280, 628))
+        for layer in p.art:
+            preview_image(im, layer["componentData"]["data"], tuple(map(int, layer["bounds"]["bounds"].split())))
         d = ImageDraw.Draw(im)
         for e in p.kids:
             cd = e["componentData"]
@@ -944,37 +1043,35 @@ def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
             kb = any(h.endswith("Parameter %d" % LOCK.index("kb_open")) for h in e["bounds"].get("additionalInvalidatingHandles", []))
             if kb != keyboard and (keyboard or kb):
                 continue
-            if keyboard and cd["type"] == "Image" and e["componentData"]["name"] != "bg":
-                im.alpha_composite(Image.open(os.path.join(OUT, cd["data"]["image"])).convert("RGBA"), (x, y))
-                continue
+            if cd["type"] == "Image":
+                preview_image(im, cd["data"], (x, y, w, h))
             if cd["type"] in ("xknob", "xknob_red", "dk_xknob", "xdial", "dk_xdial", "xknob_big", "dk_xknob_big"):
-                f = {"xknob": "knob_xt", "xknob_red": "knob_xt_red", "dk_xknob": "dk_knob_xt", "xdial": "dial_xt", "dk_xdial": "dk_dial_xt",
-                     "xknob_big": "knob_xt_big", "dk_xknob_big": "dk_knob_xt_big"}[cd["type"]]
-                st = Image.open(os.path.join(OUT, f + ".png"))
-                fr = 20 if "dial" in f else 60
-                im.alpha_composite(st.crop((0, w * fr, w, w * (fr + 1))).convert("RGBA"), (x, y))
+                knob = defs[cd["type"]]["componentsData"][1]["componentData"]["data"]
+                frame = 20 if cd["type"] in ("xdial", "dk_xdial") else 60
+                with Image.open(os.path.join(OUT, knob["filmStrip"])) as strip:
+                    im.alpha_composite(strip.crop((0, h * frame, w, h * (frame + 1))).convert("RGBA"), (x, y))
             elif cd["type"] == "Label":
                 key = LOCK[int(e["handle remapping"]["map"][0]["value"].split()[1])]
-                ts = cd["data"]["textStyle"]
-                cen = "horizontallyCentred" in ts["justification"]
-                col = tuple(int(ts["colour"][i:i + 2], 16) for i in (2, 4, 6))
-                f, s = F(int(ts["font"]["height"] * TUI_PX * 1.25), TIT), sample_text(key)
-                if f.getlength(s) > w:                     # the MPC cuts a label at its bounds with an ellipsis
-                    while s and f.getlength(s + "...") > w:
-                        s = s[:-1]
-                    s = s.rstrip() + "..."
-                d.text((x + w / 2 if cen else x + 2, y + h / 2), s, font=f, fill=col, anchor="mm" if cen else "lm")
+                preview_label(d, cd["data"], (x, y, w, h), sample_text(key))
             elif cd["type"] == "Button" and cd["name"] in ("bank_slot_1 tile", "patch_slot_1 tile"):
                 im.alpha_composite(Image.open(os.path.join(OUT, cd["data"]["onImage"])).convert("RGBA"), (x, y))
             elif cd["type"] == "Button" and cd["data"]["offImage"] != CLEAR:
                 im.alpha_composite(Image.open(os.path.join(OUT, cd["data"]["offImage"])).convert("RGBA"), (x, y))
             elif cd["type"] in defs:
+                key = cd["name"].removeprefix("list ")
+                selected = PARAMS[key]["options"].index(sample_text(key)) if cd["name"].startswith("list ") else None
                 for sub in defs[cd["type"]]["componentsData"]:
                     sx, sy, sw, sh = [int(float(v)) for v in sub["bounds"]["bounds"].split()]
                     sd = sub["componentData"]
-                    img = sd["data"].get("image") or sd["data"].get("offImage")
-                    if img:
-                        im.alpha_composite(Image.open(os.path.join(OUT, img)).convert("RGBA"), (x + sx, y + sy))
+                    data = sd["data"]
+                    rect = (x + sx, y + sy, sw, sh)
+                    if sd["type"] == "Image":
+                        preview_image(im, data, rect)
+                    elif sd["type"] == "Label" and data["type"] == "Text":
+                        preview_label(d, data, rect, data["text"])
+                    elif sd["type"] == "Button":
+                        state = "onImage" if sd["name"] == "opt %s" % selected else "offImage"
+                        im.alpha_composite(Image.open(os.path.join(OUT, data[state])).convert("RGBA"), rect[:2])
             if "Q" in sys.argv:
                 pass
         for g in p.groups:   # the Q-Link outlines, as the MPC draws them with the bounds overlay on
@@ -984,6 +1081,31 @@ def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
         im.convert("RGB").save(os.path.join(PREVIEW, "%s%s%s.png" % (name, suffix, "_list%d" % open_list if open_list else "")))
 
 
+def deduplicate_images(tui):
+    """Make identical PNGs share a path in the host's image cache."""
+    assets = {}
+    aliases = {}
+    for path in sorted(Path(OUT).glob("*.png")):
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        canonical = assets.setdefault(digest, path.name)
+        if canonical != path.name:
+            aliases[path.name] = canonical
+            path.unlink()
+
+    def replace(node):
+        if isinstance(node, dict):
+            return {key: replace(value) for key, value in node.items()}
+        if isinstance(node, Obj):
+            return Obj(*[(key, replace(value)) for key, value in node.pairs])
+        if isinstance(node, list):
+            return [replace(value) for value in node]
+        if isinstance(node, str):
+            return aliases.get(node, node)
+        return node
+
+    return replace(tui)
+
+
 def main():
     if os.path.isdir(OUT):
         shutil.rmtree(OUT)
@@ -991,7 +1113,7 @@ def main():
     save(Image.new("RGBA", (8, 8), (0, 0, 0, 0)), CLEAR)
     spec, _ = parse_layout()
     global THEME
-    passes = {}
+    passes, art_defs = {}, []
     for THEME in ("classic", "shadow"):   # every page twice: the skin parameter shows one set (one TUI.json, no skin files to swap)
         knob_strip()
         pages, arts = [], {}
@@ -1001,39 +1123,52 @@ def main():
                 ps = [p]
             else:
                 ps, art = layout_tab(name, fn, spec[name])
-            arts[name] = save(art, "bg_%s.png" % re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_"))
+            arts[name] = art
             pages += ps
-        passes[THEME] = (pages, arts, [p.tab(arts[p.name]) for p in pages])
+        layers = tab_art(arts)
+        backgrounds = {}
+        for name, artwork in layers.items():
+            if len(artwork) == 1:
+                backgrounds[name] = artwork[0]
+            else:
+                key = "chassis " + THEME + " " + name
+                art_defs.append({"key": key, "value": component(artwork, ignore=True)})
+                backgrounds[name] = entry("bg", key, {"version": 1, "handleName": "Data"}, "0 0 1280 628")
+        for page in pages:
+            page.art = layers[page.name]
+        passes[THEME] = (pages, [p.tab(backgrounds[p.name]) for p in pages])
     THEME = "classic"
-    pages, arts, tabs = passes["classic"]
+    pages, tabs = passes["classic"]
+    shadow_pages, shadow_tabs = passes["shadow"]
     skin = LOCK.index("skin")
-    for t, sh in zip(tabs, passes["shadow"][2]):
+    for t, sh in zip(tabs, shadow_tabs):
         merged = []
         for which, tab in ((0, t), (1, sh)):
             for e in tab["componentDefinition"]["componentsData"]:
-                b = e["bounds"]
+                b = e["bounds"].copy()
                 b["version"] = 2
-                b.setdefault("additionalInvalidatingHandles", []).append("IndexedEnabling/%d/2/Parameter %d" % (which, skin))
-                merged.append(e)
+                b["additionalInvalidatingHandles"] = b.get("additionalInvalidatingHandles", []) + [
+                    "IndexedEnabling/%d/2/Parameter %d" % (which, skin)]
+                merged.append(dict(e, bounds=b))
         t["componentDefinition"]["componentsData"] = merged
     repl = [{"key": P(k), "value": PARAMS[k]["options"]} for k in POPUPS]
-    defs = definitions() + [{"key": k, "value": v[2]} for k, v in PICK_DEFS.items()]
+    defs = definitions() + art_defs + [{"key": k, "value": v[2]} for k, v in PICK_DEFS.items()]
     tui = {"pageData": {"version": 1, "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": defs},
                         "replacementStrings": repl, "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
-    open(os.path.join(OUT, "TUI.json"), "w").write(dump(tui) + "\n")
+    if "--preview" in sys.argv:
+        dd = {x["key"]: x["value"] for x in defs}
+        preview(pages, dd)
+        preview(shadow_pages, dd, suffix="_shadow")
+        preview([p for p in pages if p.name == "OSC"], dd, open_list=POPUPS.index("Wave") + 1)
+        preview([p for p in pages if p.name == "SLOTS 1-8"], dd, open_list=POPUPS.index("Slot1Destination") + 1)
+        preview([p for p in pages if p.name == "PLAY"], dd, open_list=POPUPS.index("EffectType") + 1)
+        preview([p for p in pages if p.name == "PLAY"], dd, keyboard=True, suffix="_keyboard")
+        preview([p for p in shadow_pages if p.name == "PLAY"], dd, open_list=POPUPS.index("EffectType") + 1, suffix="_shadow")
+    open(os.path.join(OUT, "TUI.json"), "w").write(dump(deduplicate_images(tui)) + "\n")
     open(os.path.join(OUT, "Q-Links.json"), "w").write(dump(qlinks_for(pages)) + "\n")
     bad = [f for f in os.listdir(OUT) if re.search(r'[<>:"/\\|?*]', f)]
     assert not bad, "file names that exFAT rejects: %s" % bad
     assert "object at" not in open(os.path.join(OUT, "TUI.json")).read()
-    if "--preview" in sys.argv:
-        dd = {x["key"]: x["value"] for x in defs}
-        preview(pages, arts, dd)
-        preview(passes["shadow"][0], passes["shadow"][1], dd, suffix="_shadow")
-        preview([p for p in pages if p.name == "OSC"], arts, dd, open_list=POPUPS.index("Wave") + 1)
-        preview([p for p in pages if p.name == "SLOTS 1-8"], arts, dd, open_list=POPUPS.index("Slot1Destination") + 1)
-        preview([p for p in pages if p.name == "PLAY"], arts, dd, open_list=POPUPS.index("EffectType") + 1)
-        preview([p for p in pages if p.name == "PLAY"], arts, dd, keyboard=True, suffix="_keyboard")
-        preview([p for p in passes["shadow"][0] if p.name == "PLAY"], passes["shadow"][1], dd, open_list=POPUPS.index("EffectType") + 1, suffix="_shadow")
     print("wrote", OUT, "-", len(tabs), "tabs (", len(TAB_ORDER), "keys),", len(os.listdir(OUT)), "files,", len(PICK_DEFS), "pick-lists")
 
 

@@ -117,11 +117,47 @@ namespace
 		const auto& received = device.m_midiSent.front().sysex;
 		expect(std::vector<uint8_t>(received.begin(), received.end()) == expected);
 	}
+
+	void testHostClock()
+	{
+		TestDevice device;
+		Plugin plugin(&device, [](auto* d) { return d; });
+		plugin.setHostSamplerate(44100.0f, 0.0f);
+		constexpr size_t frames = 4410;
+		float left[frames] = {}, right[frames] = {};
+		const TAudioInputs in{};
+		const TAudioOutputs out{left, right};
+		plugin.setBlockSize(frames);
+
+		auto process = [&](float bpm, float ppq, bool playing)
+		{
+			device.m_midiSent.clear();
+			plugin.process(in, out, frames, bpm, ppq, playing, bpm > 0.0f);
+			std::vector<uint8_t> statuses;
+			for(const auto& event : device.m_midiSent)
+				statuses.push_back(event.a);
+			return statuses;
+		};
+
+		expect(process(60.0f, 0.0f, false).empty());
+		expect(process(60.0f, 0.0f, true) ==
+		       (std::vector<uint8_t>{M_START, M_TIMINGCLOCK, M_TIMINGCLOCK, M_TIMINGCLOCK}));
+		expect(process(120.0f, 0.1f, true) == std::vector<uint8_t>(5, M_TIMINGCLOCK));
+		expect(process(60.0f, 0.0f, true) ==
+		       (std::vector<uint8_t>{M_STOP, M_START, M_TIMINGCLOCK, M_TIMINGCLOCK, M_TIMINGCLOCK}));
+
+		plugin.addMidiEvent({MidiEventSource::Host, M_START});
+		plugin.addMidiEvent({MidiEventSource::Host, M_TIMINGCLOCK});
+		expect(process(0.0f, 0.0f, false) ==
+		       (std::vector<uint8_t>{M_STOP, M_START, M_TIMINGCLOCK}));
+		expect(process(0.0f, 0.0f, false).empty());
+	}
 } // namespace
 
 int main()
 {
 	testTransportMarkerBypassesSendMidi();
 	testChunkedSysexReachesDeviceOnce();
+	testHostClock();
 	return 0;
 }

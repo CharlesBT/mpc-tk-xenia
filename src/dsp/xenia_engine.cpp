@@ -101,6 +101,13 @@ long dsp_thread_ticks() {
 }
 
 enum CmdType : uint8_t { C_MIDI, C_PARAM, C_PRESET, C_PANIC, C_LOADDUMP, C_INIT };
+struct HostTransport {
+    double ppq = 0.0;
+    double bpm = 0.0;
+    uint32_t frame = 0;
+    bool playing = false;
+};
+
 struct Cmd {
     CmdType type = C_MIDI;
     uint8_t m[3] = {0, 0, 0};
@@ -128,6 +135,7 @@ struct Inst {
     /* host -> emulator */
     std::mutex qm;
     std::vector<Cmd> q;
+    HostTransport transport;
 
     /* what the UI reads: the edit buffer's raw parameter bytes, the current sound */
     std::atomic<uint8_t> raw[256];
@@ -405,7 +413,6 @@ void emu_main(Inst *in) {
         if (!dev->isValid()) throw std::runtime_error("the XT firmware did not start");
         dev->setDspClockPercent((uint32_t)in->clock.load());
         plugin.reset(new synthLib::Plugin(dev.get(), [](synthLib::Device *d) { return d; }));
-        plugin->setMidiClockEnabled(false);
         plugin->setHostSamplerate((float)kRate, 0.0f);
         plugin->setBlockSize(kBlock);
     } catch (const std::exception &e) {
@@ -455,10 +462,16 @@ void emu_main(Inst *in) {
 
     auto produce = [&](bool to_ring) {
         std::vector<Cmd> cmds;
-        { std::lock_guard<std::mutex> l(in->qm); cmds.swap(in->q); }
+        HostTransport transport;
+        {
+            std::lock_guard<std::mutex> l(in->qm);
+            cmds.swap(in->q);
+            transport = in->transport;
+        }
         for (auto &c : cmds) {
             switch (c.type) {
             case C_MIDI: {
+                if (transport.playing && c.m[0] >= 0xf0) break;
                 synthLib::SMidiEvent e(synthLib::MidiEventSource::Host, c.m[0], c.m[1], c.m[2]);
                 plugin->addMidiEvent(e);
                 if ((c.m[0] & 0xe0) == 0x80) last_note_block = block_no;   // note on / off: the name scan pauses
@@ -528,7 +541,12 @@ void emu_main(Inst *in) {
         }
         if (want.active && ++want.waited % 200 == 0) { xlog("[sound] still waiting for %d/%d", want.bank, want.prog); plugin->addMidiEvent(request_single(want.bank, want.prog)); }
 
-        plugin->process(inputs, outputs, kBlock, 120.0f, 0.0f, false, false);
+        // The PPQ value refers to the first frame requested by the host, behind
+        // the block being produced here when there is audio queued in the ring.
+        const uint32_t ahead = in->wr.load(std::memory_order_relaxed) - transport.frame;
+        const double ppq = transport.ppq + ahead * transport.bpm / (60.0 * kRate);
+        plugin->process(inputs, outputs, kBlock, static_cast<float>(transport.bpm),
+                        static_cast<float>(ppq), transport.playing, transport.bpm > 0.0);
         block_no++;
 
         midiOut.clear();
@@ -641,7 +659,14 @@ void select_sound(Inst *in, int bank, int prog);
 
 void eng_midi(void *p, const uint8_t *msg, int len) {
     Inst *in = (Inst *)p;
-    if (!in || len < 1 || len > 3 || msg[0] < 0x80 || msg[0] >= 0xf0) return;
+    if (!in || len < 1 || len > 3 || msg[0] < 0x80) return;
+    if (msg[0] >= 0xf0) {
+        using namespace synthLib;
+        const bool songPosition = msg[0] == M_SONGPOSITION && len == 3;
+        const bool realtime = len == 1 && (msg[0] == M_TIMINGCLOCK || msg[0] == M_START ||
+                                          msg[0] == M_CONTINUE || msg[0] == M_STOP);
+        if (!songPosition && !realtime) return;
+    }
     const uint8_t st = msg[0] & 0xf0;
     if (st == 0xc0 && len >= 2) {                         // program change: a sound of the current bank
         if (msg[1] < bank_count(in, in->bank.load())) select_sound(in, in->bank.load(), msg[1]);
@@ -925,7 +950,16 @@ void eng_render(void *p, int16_t *out, int frames) {
     }
 }
 
-const mpc_engine_t engine = {eng_create, eng_destroy, eng_midi, eng_set, eng_get, eng_render, nullptr, nullptr};
+void eng_song_pos(void *p, double ppq, double bpm, int playing, int /*frames*/) {
+    auto* in = static_cast<Inst*>(p);
+    if (!in) return;
+    const bool valid = ppq >= 0.0 && std::isfinite(ppq) && bpm >= 1.0 && bpm <= 1000.0;
+    std::lock_guard<std::mutex> lock(in->qm);
+    in->transport = {valid ? ppq : 0.0, valid ? bpm : 0.0,
+                     in->rd.load(std::memory_order_relaxed), valid && playing != 0};
+}
+
+const mpc_engine_t engine = {eng_create, eng_destroy, eng_midi, eng_set, eng_get, eng_render, nullptr, eng_song_pos};
 
 }  // namespace
 

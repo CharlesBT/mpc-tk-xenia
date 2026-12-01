@@ -167,6 +167,15 @@ public:
     void process(mpc::ProcessContext& ctx) override
     {
         if (!inst_) return;
+        const auto& transport = ctx.transport;
+        const bool valid = transport.ppqValid && transport.tempoValid;
+        // At other sample rates renderOut has already read some of the source
+        // frames into its resampler. Align the transport to the next ring read.
+        const double prefetched = std::fabs(step_ - 1.0) < 1e-9 ? 0.0 :
+                                  srcLen_ - srcPos_ + have_ - frac_;
+        const double ppq = transport.ppqPos + prefetched * transport.bpm / (60.0 * kEngineRate);
+        eng_->song_pos(inst_, valid && transport.ppqPos >= 0.0 ? ppq : -1.0,
+                       valid ? transport.bpm : 0.0, transport.playing, ctx.numFrames);
         float* L = ctx.outputs[0];
         float* R = ctx.numOutputs > 1 ? ctx.outputs[1] : nullptr;
         int frame = 0, mi = 0;
@@ -213,12 +222,16 @@ public:
         if ((s.flags & kText) && !(s.flags & kTile)) return;   // a readout's counter: nothing to send
         if (s.flags & kMomentary)
         {
-            if (plain < 0.5f) { held_[index].store(false); if (s.flags & kTile) hostMoved_[index].store(true); return; }
+            if (plain < 0.5f) { held_[index].store(false); if (s.flags & kTile) markHostMoved(index); return; }
             if (held_[index].exchange(true)) return;
             engineSet(s.key, "1");               // the engine's own verbs (preset_next wraps, tiles pick, PANIC, INIT PATCH ...)
-            if (s.flags & kStep) hostMoved_[s.stepTarget].store(true);
-            if (s.flags & kTile) hostMoved_[index].store(true);   // the tile shows "<key>_on", read back by the worker
-            else release_[index].store(true);
+            if (s.flags & kStep) markHostMoved(s.stepTarget);
+            if (s.flags & kTile) markHostMoved(index);   // the tile shows "<key>_on", read back by the worker
+            else
+            {
+                release_[index].store(true);
+                pendingRelease_.store(true);
+            }
             return;
         }
         // whole numbers and options: settle toward the move, then send
@@ -255,7 +268,7 @@ public:
             v = s.min + steps;
             // Where it landed reaches the host from the worker ~10 ms later: the host's own value is left as it set it until then,
             // so a set reads back unchanged (host_sim's sweep checks that).
-            if (std::fabs(getNormalised(index) * span - steps) > 0.001f) hostMoved_[index].store(true);
+            if (std::fabs(getNormalised(index) * span - steps) > 0.001f) markHostMoved(index);
         }
         if (index == 0)   // debounced (see the header comment)
         {
@@ -415,6 +428,12 @@ private:
     }
 
     // ---- worker: debounced parameter 0, momentary releases, everything the engine changes by itself -----------------------------
+    void markHostMoved(int index)
+    {
+        hostMoved_[index].store(true);
+        pendingReadback_.store(true);
+    }
+
     void pushValue(int i, float plain)
     {
         told_[i] = plain;
@@ -447,10 +466,17 @@ private:
             char buf[24];
             if (engineGet(g_pspecs[0].key, buf, sizeof buf) && std::atoi(buf) != (int)std::lround(v)) sendValue(0, v);
             told_[0] = -1.0e9f;   // read back below
-            hostMoved_[0].store(true);
+            markHostMoved(0);
         }
-        for (int i = 0; i < kNumParams; ++i)
-            if (release_[i].exchange(false)) { held_[i].store(false); pushValue(i, 0.0f); }
+        // Clear each summary flag before scanning. A host change racing the scan
+        // either gets picked up now or leaves the flag set for the next tick.
+        if (pendingRelease_.exchange(false) || force)
+            for (int i = 0; i < kNumParams; ++i)
+                if (release_[i].load() && release_[i].exchange(false))
+                {
+                    held_[i].store(false);
+                    pushValue(i, 0.0f);
+                }
         {   // a favourite picked in the MPC's PRESET menu (not the re-pick that follows a project load: the project's sound wins)
             const int prog = currentProgram();
             if (prog != lastProgram_)
@@ -467,7 +493,8 @@ private:
         }
         if (std::lround(get(kSkin)) != skin_.load()) pushValue(kSkin, (float)skin_.load());
         if (notifyUi_.exchange(false)) { t_pushing = kUiParam; notifyHostParameterChanged(kUiParam); t_pushing = -1; }
-        if (resync_.exchange(false))
+        const bool resync = resync_.exchange(false);
+        if (resync)
         {
             for (int i = 0; i < kNumParams; ++i) { told_[i].store(-1.0e9f); hostMoved_[i].store(true); }
             std::fill(textHash_.begin(), textHash_.end(), 0u);
@@ -483,11 +510,12 @@ private:
             if (r != lastRev_) { lastRev_ = r; full = true; }
         }
         int changed = 0;
-        for (int i = 0; i < kNumParams; ++i)   // the engine's keys: the released ones and those appended after the favourite keys
+        const bool readback = pendingReadback_.exchange(false) || full || resync;
+        for (int i = 0; readback && i < kNumParams; ++i)   // the engine's keys: the released ones and those appended after the favourite keys
         {
             const PSpec& s = g_pspecs[i];
             if (s.flags & (kUi | kReserved | kLocal)) continue;
-            const bool moved = hostMoved_[i].exchange(false);
+            const bool moved = hostMoved_[i].load() && hostMoved_[i].exchange(false);
             if (!(moved || full)) continue;
             if (s.flags & kTile)
             {
@@ -499,9 +527,9 @@ private:
                 continue;
             }
             if (!(s.flags & kPolled)) continue;
-            if (i == 0 && pend0At_.load()) { if (moved) hostMoved_[0].store(true); continue; }
+            if (i == 0 && pend0At_.load()) { if (moved) markHostMoved(0); continue; }
             // while the host is still moving it, don't send the engine's value back under the finger; read it back once it has rested
-            if (!force && now - hostAt_[i].load() < 300) { if (moved || full) hostMoved_[i].store(true); continue; }
+            if (!force && now - hostAt_[i].load() < 300) { markHostMoved(i); continue; }
             if (!engineGet(s.key, buf, sizeof buf)) continue;
             float v;
             if ((s.flags & kChoice) && isPlayTarget(s.key))   // the engine answers with the label
@@ -753,6 +781,7 @@ private:
     std::thread worker_;
     std::atomic<bool> quit_{false};
     std::atomic<bool> resync_{true}, notifyUi_{false};
+    std::atomic<bool> pendingRelease_{false}, pendingReadback_{false};
     std::atomic<long long> pend0At_{0};
     std::atomic<float> pend0Value_{0.0f};
     std::atomic<bool>* held_ = nullptr;
