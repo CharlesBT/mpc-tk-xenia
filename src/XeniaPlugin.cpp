@@ -57,6 +57,18 @@ extern "C" void xenia_render_float(void* inst, float* out, int frames);   // src
 #define XENIA_VERSION 1100
 #endif
 
+#if defined(XENIA_ZIG_DSO_FINALIZE)
+extern "C" void* __dso_handle;
+extern "C" void __cxa_finalize(void*) noexcept;
+
+// Zig links this Linux module without the CRT finalizer for C++ static objects.
+// Finalize this module's registrations before dlclose unmaps their code.
+__attribute__((destructor)) static void finalizeZigModule() noexcept
+{
+    __cxa_finalize(&__dso_handle);
+}
+#endif
+
 namespace {
 
 const int kEngineRate = 44100;
