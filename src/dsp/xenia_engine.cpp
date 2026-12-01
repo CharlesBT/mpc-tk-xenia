@@ -546,7 +546,7 @@ void emu_main(Inst *in) {
         const uint32_t ahead = in->wr.load(std::memory_order_relaxed) - transport.frame;
         const double ppq = transport.ppq + ahead * transport.bpm / (60.0 * kRate);
         plugin->process(inputs, outputs, kBlock, static_cast<float>(transport.bpm),
-                        static_cast<float>(ppq), transport.playing, transport.bpm > 0.0);
+                        ppq, transport.playing, transport.bpm > 0.0);
         block_no++;
 
         midiOut.clear();
