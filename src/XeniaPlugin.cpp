@@ -51,9 +51,8 @@ extern "C" void xenia_render_float(void* inst, float* out, int frames);   // src
 #define XENIA_NAME "Xenia"
 #endif
 #ifndef XENIA_UID
-#define XENIA_UID 'X', 'e', 'n', 'A'
+#define XENIA_UID "XenA"
 #endif
-#define XENIA_FOURCC(...) MPC_FOURCC(__VA_ARGS__)   // expands XENIA_UID before MPC_FOURCC counts its arguments
 #ifndef XENIA_VERSION
 #define XENIA_VERSION 1100
 #endif
@@ -69,7 +68,7 @@ mpc::PluginInfo makeInfo()
     mpc::PluginInfo i;
     i.name = XENIA_NAME;
     i.vendor = "sd88me";
-    i.uniqueId = XENIA_FOURCC(XENIA_UID);
+    i.uniqueId = MPC_FOURCC(XENIA_UID[0], XENIA_UID[1], XENIA_UID[2], XENIA_UID[3]);
     i.version = XENIA_VERSION;
     i.isInstrument = true;
     i.numInputs = 0;
@@ -124,9 +123,8 @@ public:
         lastPos_.assign(n, -1.0f);
         textHash_.assign(n, 0u);
 
-        // The engine reads <data dir>/roms/; 1.x's data dir was <plugin folder>/xenia (MODULE_SUBDIR). (Not mpc::contentPath(): a
-        // function-local static std::string.)
-        const std::string folder = mpc::detail::computePluginFolder();
+        // Keep the installed 1.x data layout for ROMs, banks, favourites and skin selection.
+        const std::string folder = mpc::pluginFolder();
         dataDir_ = folder + "/xenia";
         eng_ = mpc_engine();
         inst_ = eng_->create(dataDir_.c_str());
@@ -795,8 +793,6 @@ private:
 // The same entry as MPC_PLUGIN_ENTRY, plus a wrapped effSetChunk: an "MPCP" chunk loads with engine writes held back (the engine
 // state in its extra part is the truth); a 1.x chunk (the engine's state JSON) goes to the engine as before.
 namespace {
-VstIntPtr (*g_origDispatcher)(AEffect*, VstInt32, VstInt32, VstIntPtr, void*, float) = nullptr;
-
 VstIntPtr xeniaDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr value, void* ptr, float opt)
 {
     if (opcode == effSetChunk && e->object && ptr && value > 0)
@@ -805,14 +801,14 @@ VstIntPtr xeniaDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr
         if (value >= 4 && std::memcmp(ptr, "MPCP", 4) == 0)
         {
             p->loading_.store(true);
-            const VstIntPtr r = g_origDispatcher(e, opcode, index, value, ptr, opt);
+            const VstIntPtr r = mpc::detail::dispatcher(e, opcode, index, value, ptr, opt);
             p->loading_.store(false);
             p->requestResync();
             return r;
         }
         return p->loadLegacy(static_cast<const char*>(ptr), (size_t)value) ? 1 : 0;
     }
-    return g_origDispatcher(e, opcode, index, value, ptr, opt);
+    return mpc::detail::dispatcher(e, opcode, index, value, ptr, opt);
 }
 } // namespace
 
@@ -832,7 +828,6 @@ extern "C" MPC_EXPORT AEffect* VSTPluginMain(audioMasterCallback host)
 {
     if (host != nullptr && host(nullptr, audioMasterVersion, 0, 0, nullptr, 0.0f) == 0) return nullptr;   // host is VST1 only
     AEffect* e = mpc::detail::createEffect(new XeniaPlugin(), host);
-    if (e && !g_origDispatcher) g_origDispatcher = e->dispatcher;
     if (e) e->dispatcher = xeniaDispatcher;
     return e;
 }

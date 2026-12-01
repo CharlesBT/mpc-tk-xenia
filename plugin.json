@@ -2,6 +2,7 @@
   "name": "Xenia",
   "manufacturer": "sd88me",
   "version": "1.1.0",
+  "format": "vst2",
   "kind": "instrument",
   "uid": "XenA",
   "numInputs": 0,

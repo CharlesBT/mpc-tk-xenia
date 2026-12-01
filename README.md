@@ -115,15 +115,21 @@ old folder over the new one: that would put the old version of the plugin back t
 Then remove Xenia from its tracks and add it again (or reopen the project), so it reads the restored files.
 
 ## Building
-Needs Docker (the aarch64 cross compiler image is built on first use), Python 3 with Pillow, a checkout of Akai's MPC Plugin SDK (`MPC_SDK`, default
-`~/mpc-plugin-builder-sdk`) and of [mpc-vst-plugins](https://github.com/sd88me/mpc-vst-plugins) (`MPC_VST`, for `wrapper/engine.h`):
+Xenia bundles [MPC Plugin SDK 1.1](vendor/mpc-plugin-builder-sdk/VERSION) at upstream revision
+[`c2a720c`](https://github.com/inmusic-software/mpc-plugin-builder-sdk/tree/c2a720c87dd68cec2d95fe0382099f9b279c3707).
+Set `MPC_SDK` to use another SDK 1.1 checkout. The build uses Bash, Docker (for the ARM64 cross compiler), Python 3 with Pillow,
+and a checkout of [mpc-vst-plugins](https://github.com/open-mpc/mpc-vst-plugins) (`MPC_VST`, default `~/mpc-vst-plugins`) for `wrapper/engine.h` and the Open MPC packaging tools.
 ```
-./build-sdk.sh          # the plugin folder build/sdk/"sd88me - VST - Xenia" (no ROM)
+./build.sh              # the SDK plugin folder build/sdk/"sd88me - VST - Xenia" (no ROM)
 ./build-sdk.sh test     # the offline host test (ASan/UBSan, needs your ROM in ./roms) and the SDK's host_sim
 ./build-sdk.sh beta     # "Xenia 2 Beta" (its own uid), to install next to the release while testing
-tools/package.sh        # the release: tests, build, dist/Xenia-<ver>-mpc-aarch64.zip and -mpc-sdk.zip, SHA256SUMS
+./release.sh            # tests, build, both release archives in dist/, and SHA256SUMS
 tools/make_tui.py --preview   # the skin, and drawings of every page in docs/skin-preview/
 ```
+`./build-sdk.sh package path/to/xenia.so` stages and validates an ARM64 release binary built with the CMake `xenia_sdk` target.
+The validator checks the advertised `file64` target, the ELF ABI, and both skin themes. Xenia requires ARM64 for its JIT.
+`./build.sh legacy` builds the historical wrapper when needed.
+
 `tests/host_test.cpp` drives the plugin as an MPC would: identity and parameter order, sound, every kind of parameter, RANDOM, favourites, user banks, the
 skin switch, a state round trip, a project chunk saved by 0.1.2 (`tests/make_legacy_chunk.sh` builds 0.1.2 to make it) and a 48 kHz host.
 
