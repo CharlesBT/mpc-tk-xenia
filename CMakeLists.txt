@@ -9,7 +9,10 @@ endif()
 
 # Everything hidden, no STB_GNU_UNIQUE symbols: xenia.so must be unloadable (glibc pins a DSO exporting a UNIQUE symbol
 # NODELETE) and export nothing but VSTPluginMain. build.sh merges the libraries below into one archive.
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden -fno-gnu-unique")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fvisibility=hidden -fvisibility-inlines-hidden")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-gnu-unique")
+endif()
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fvisibility=hidden")
 
 # gearmulator pieces the Microwave XT emulation needs (vendored in src/gearmulator, see src/VENDORED.md)
@@ -42,3 +45,29 @@ target_link_libraries(xenia_dsp PUBLIC xtLib wLib hardwareLib 68kEmu synthLib ba
 
 add_executable(xenia_engine_test test/engine_test.cpp)
 target_link_libraries(xenia_engine_test PRIVATE xenia_dsp)
+
+if(MPC_SDK)
+  set(XENIA_NAME "Xenia" CACHE STRING "MPC plugin name")
+  set(XENIA_UID "XenA" CACHE STRING "MPC plugin four-character ID")
+  if(NOT XENIA_UID MATCHES "^[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]$")
+    message(FATAL_ERROR "XENIA_UID must be four alphanumeric characters")
+  endif()
+  add_library(xenia_sdk MODULE src/XeniaPlugin.cpp)
+  set_target_properties(xenia_sdk PROPERTIES PREFIX "" OUTPUT_NAME xenia)
+  target_include_directories(xenia_sdk PRIVATE "${MPC_SDK}/framework")
+  target_compile_definitions(xenia_sdk PRIVATE XENIA_NAME="${XENIA_NAME}" XENIA_UID="${XENIA_UID}")
+  target_compile_options(xenia_sdk PRIVATE -Wall -Wextra -ffunction-sections -fdata-sections)
+  find_package(Threads REQUIRED)
+  target_link_libraries(xenia_sdk PRIVATE xenia_dsp Threads::Threads ${CMAKE_DL_LIBS})
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(xenia_sdk PRIVATE -Wl,--gc-sections -Wl,-z,defs
+      "-Wl,--version-script=${MPC_SDK}/tools/exports.map")
+    set_property(TARGET xenia_sdk APPEND PROPERTY LINK_DEPENDS "${MPC_SDK}/tools/exports.map")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      target_link_options(xenia_sdk PRIVATE -Wl,--exclude-libs,ALL -static-libstdc++ -static-libgcc)
+    endif()
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(xenia_sdk PRIVATE -mcpu=cortex-a76)
+    endif()
+  endif()
+endif()

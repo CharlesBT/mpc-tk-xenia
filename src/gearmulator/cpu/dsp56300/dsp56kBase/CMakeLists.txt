@@ -27,9 +27,11 @@ source_group("source" FILES ${SOURCES})
 
 if(MSVC)
 	SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /constexpr:steps10000000")
-elseif(UNIX AND NOT APPLE)
-	if(NOT ANDROID)
+elseif(UNIX AND NOT APPLE AND NOT ANDROID)
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 		SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fconstexpr-loop-limit=10000000")
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+		SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fconstexpr-steps=10000000")
 	endif()
 endif()
 
