@@ -33,30 +33,30 @@ Les mesures en jeu varient entre les prises. Un passage diagnostique distinct à
 
 La campagne s’est déroulée dans un répertoire temporaire avec la ROM déjà présente. La recette dans l’application MPC, la réouverture d’un vrai projet avec automation et le rendu **Bounce to Audio Track** dans l’Arrangeur restent à effectuer.
 
-## Reprise des optimisations CPU et RAM
+## CPU and memory optimization follow-up
 
-La nouvelle référence est le module 2.2.28 avec finalisation C++ (`5449791`, SHA-256 `f8a690ca1ec8f117729d7b200489d5eb1f7cf1dbdc527897586a69f6ecd4a79e`). Elle sert à isoler les changements sans modifier la version de Gearmulator au cours de l’A/B.
+The reference is the Gearmulator 2.2.28 module with C++ finalization from `5449791`, SHA-256 `f8a690ca1ec8f117729d7b200489d5eb1f7cf1dbdc527897586a69f6ecd4a79e`. Keeping the engine version fixed isolates the CPU and ring changes.
 
-Le relevé préliminaire à deux instances sur la One Gen 2 a trouvé les deux DSP sur le cœur 4, les deux producteurs audio sur le cœur 5 et les deux MC68331 sur le cœur 6. Deux prises de neuf secondes à 48 kHz ont donné 124,58 % d’un cœur pour zéro décrochage et 85,55 % pour 2 149 décrochages. Les prises ont livré des quantités d’audio différentes. L’essai préliminaire de déplacement des threads a été interrompu avant la fin des répétitions.
+In the preliminary two-instance MPC One Gen 2 run, both DSPs occupied core 4, both audio producers core 5 and both MC68331 workers core 6. Two nine-second runs at 48 kHz used 124.58% of one core with zero dropouts and 85.55% with 2,149 dropouts. The runs delivered different amounts of audio. The preliminary thread-placement experiment ended before the repeats were complete.
 
-Le candidat CPU affecte chaque DSP au cœur rapide le moins occupé par des DSP de Xenia. Il répartit aussi le producteur audio et le MC68331 de la même instance sur les cœurs disponibles. Le placement respecte le masque hérité du processus hôte et réserve le dernier cœur rapide pour la MPC lorsque la topologie le permet. L’affichage CPU lit l’horloge du DSP de l’instance au lieu de cumuler les threads DSP du processus.
+The CPU candidate assigns each DSP to the allowed fast core with the fewest Xenia DSPs. It places the instance's audio producer and MC68331 on the available cores and reserves the last fast core for the MPC where the topology allows. The CPU display reads the instance DSP thread clock.
 
-Les deux interfaces ESSI réservent chacune des files d’entrée et de sortie. Avec 32 768 trames, ces quatre files occupent environ 80,5 Mio par DSP en AArch64. Le candidat à 4 096 trames réduit cette allocation d’environ 70,4 Mio par instance à un DSP. Le moteur produit par blocs de 128 trames, le XT découpe les requêtes matérielles à 1 024 trames et la limite de latence interne suit la demi-capacité de la file. Le gain de PSS et le pic de chargement restent à mesurer sur le candidat.
+The two ESSI interfaces have one input and one output queue each. At 32,768 frames, the four queues account for about 80.5 MiB of AArch64 ring storage per DSP. At 4,096 frames, the calculated allocation is about 70.4 MiB lower per single-DSP instance. The engine produces 128-frame blocks, the XT splits large requests into chunks of up to 1,024 frames and the internal latency limit is half the ring capacity. Candidate PSS and load peak remain unmeasured.
 
-Le test local Windows des files ESSI a vérifié 64 tours de chaque file, en entrée et en sortie, avec des lectures groupées de 2 048 trames et contrôle de l’ordre des échantillons. Le banc avec ROM et les sondes ARM64 attendent l’exécution sur la MPC.
+The Windows ESSI test passed after 64 wraps of each input and output queue, using batched 2,048-frame reads and checking sample order. ARM64 runtime probes and the ROM-based harness remain pending.
 
-| Build ARM64 Release | SHA-256 du module |
-|---|---|
-| RAM seule | `546869f89cfef9aa96e045646f5279ae99e39f3e26b83212d776a552901eb20f` |
-| RAM et CPU | `3fa21f302bb5a79447d86d2cd54d57082f3a43907e749d80e8fc56e5e9da45ec` |
+| ARM64 Release build | Module SHA-256 |
+| --- | --- |
+| Memory only | `546869f89cfef9aa96e045646f5279ae99e39f3e26b83212d776a552901eb20f` |
+| Memory and CPU | `3fa21f302bb5a79447d86d2cd54d57082f3a43907e749d80e8fc56e5e9da45ec` |
 
-BLD-02 passe sur les deux builds Zig AArch64. Le validateur SDK 1.1 donne zéro erreur et les 508 avertissements connus de géométrie Q-Link. Les deux modules exportent `VSTPluginMain`, déclarent `libc.so.6` et `libm.so.6` et conservent la section de finalisation. Le skin a la même empreinte que celle de la campagne précédente.
+BLD-02 passed for both Zig AArch64 builds with zero SDK 1.1 errors and 508 known Q-Link geometry warnings. Both modules export `VSTPluginMain`, declare `libc.so.6` and `libm.so.6` dependencies and retain the finalization section. The skin hash matches the previous test campaign.
 
-### Campagne sur MPC à lancer après accord
+### Pending MPC checks
 
-| Étape | Scénarios et relevés |
-|---|---|
-| Banc autonome en répertoire temporaire | One Gen 2, ROM XT 2.33 existante, 128 trames, 44,1 et 48 kHz. Comparer la référence, le candidat RAM seul et le candidat RAM + CPU. Exécuter les sondes mémoire DSP, moteur avec ROM, horloge du transport et compatibilité d’état VST. |
-| CPU et audio · PERF-01, PERF-02 | Prises A/B alternées, avec deux secondes de chauffe. Mesurer en pause, en accord tenu et en changements de preset. Couvrir une, deux et quatre instances selon la charge. Relever CPU du processus et des DSP, p99 et maximum du callback, décrochages, niveaux et attaque. Comparer aux périodes de 2,90 ms et 2,67 ms selon la fréquence. Contrôler le placement et le retrait d’une instance pendant que l’autre joue. |
-| RAM et cycle de vie · LIF-01, LIF-02 | Relever PSS, pic RSS, pages verrouillées et mémoire système à vide, au chargement, en régime établi et après retrait et déchargement. Comparer une, deux et quatre instances, répéter les ouvertures et fermetures et contrôler le résidu après 60 s. Garder le même skin pour la comparaison moteur. |
-| Application MPC · AUD-04, AUD-05, PAR-02, STA-04, UI-02 | Vérifier le chargement, les contrôles tactiles et Q-Link, la lecture au tempo du projet et après déplacement du curseur, puis sauvegarder et rouvrir un projet avec automation. Effectuer un **Bounce to Audio Track**, couper la piste source et vérifier la position, la durée et la lecture du rendu après réouverture. Mesurer séparément la RAM et le cache graphique avec le skin ouvert et fermé. Cette étape utilise une installation de bêta et un redémarrage autorisés. |
+| Case | Procedure |
+| --- | --- |
+| Standalone harness | On MPC One Gen 2 with the same XT 2.33 ROM, compare the reference, memory-only and memory-plus-CPU builds at 44.1 and 48 kHz with 128-frame blocks. Run the DSP memory, ROM engine, transport clock and VST state checks. |
+| PERF-01 / PERF-02 | Alternate builds with 2 s warmup. Test pause, held chords and preset changes with one, two and four instances as load permits. Record process and DSP CPU, render p99 and maximum, dropouts, level and onset. Compare against 2.90 and 2.67 ms and verify playback while removing a second instance. |
+| LIF-01 / LIF-02 | Track PSS, peak RSS, locked pages and system memory from load to final unload with one, two and four instances. Repeat cycles and record residual memory at 60 s with the same skin. |
+| AUD-04 / AUD-05 / PAR-02 / STA-04 / UI-02 | Check touch, Q-Links and transport across seeks. Save and reopen a project with automation. Bounce to a separate Arranger track, mute the source and verify the clip's position, duration and playback after reopening. Measure memory and graphics cache separately with the skin open and closed. |
