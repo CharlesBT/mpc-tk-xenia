@@ -11,6 +11,13 @@
 
 namespace xt
 {
+#if defined(__linux__)
+	Xt::WorkerThreads Xt::getWorkerThreads() const
+	{
+		return {m_hw->getDSP(m_hw->getMainDspIdx()).workerHandle(), m_ucThread->native_handle()};
+	}
+#endif
+
 	Xt::Xt(const std::vector<uint8_t>& _romData, const std::string& _romName, const bool _voiceExpansion/* = false*/)
 	{
 		m_hw.reset(new Hardware(_romData, _romName, _voiceExpansion));

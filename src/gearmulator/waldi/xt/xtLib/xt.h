@@ -6,6 +6,9 @@
 
 #include <thread>
 #include <atomic>
+#if defined(__linux__)
+#include <pthread.h>
+#endif
 
 #include "xtButtons.h"
 #include "xtLeds.h"
@@ -48,6 +51,12 @@ namespace xt
 		Hardware* getHardware() const;
 
 		bool isBootCompleted() const;
+
+#if defined(__linux__)
+		struct WorkerThreads { pthread_t dsp, microcontroller; };
+		// Available after Device has finished booting the firmware.
+		WorkerThreads getWorkerThreads() const;
+#endif
 
 		DirtyFlags getDirtyFlags();
 

@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <thread>
+#include <time.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -72,32 +73,10 @@ void xlog(const char *fmt, ...) {
     fflush(g_log);
 }
 
-/* CPU ticks used so far by every thread of this process named "DSP" (gearmulator's emulator threads); polled every ~2 s */
-long dsp_thread_ticks() {
-    long total = 0;
-    DIR *d = opendir("/proc/self/task");
-    if (!d) return 0;
-    while (struct dirent *e = readdir(d)) {
-        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-        char path[64], line[512];
-        snprintf(path, sizeof path, "/proc/self/task/%s/comm", e->d_name);
-        FILE *f = fopen(path, "r");
-        if (!f) continue;
-        const bool dsp = fgets(line, sizeof line, f) && strncmp(line, "DSP", 3) == 0;
-        fclose(f);
-        if (!dsp) continue;
-        snprintf(path, sizeof path, "/proc/self/task/%s/stat", e->d_name);
-        f = fopen(path, "r");
-        if (!f) continue;
-        if (fgets(line, sizeof line, f)) {
-            const char *q = strrchr(line, ')');
-            unsigned long ut = 0, st = 0;
-            if (q && sscanf(q + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &ut, &st) == 2) total += (long)(ut + st);
-        }
-        fclose(f);
-    }
-    closedir(d);
-    return total;
+double thread_cpu_seconds(clockid_t clock) {
+    timespec elapsed{};
+    if (clock_gettime(clock, &elapsed) != 0) return -1.0;
+    return elapsed.tv_sec + elapsed.tv_nsec * 1e-9;
 }
 
 enum CmdType : uint8_t { C_MIDI, C_PARAM, C_PRESET, C_PANIC, C_LOADDUMP, C_INIT };
@@ -216,9 +195,6 @@ synthLib::SMidiEvent param_change(int idx, int raw) {
 }
 
 void tune_thread() {
-    // Gen2 big.LITTLE (Live III: A55 0-3, A76 4-7): the fast cores minus MPC's "Audio Processing" core; 2-3x less CPU than
-    // wandering onto the A55s (measured 2026-11-03, mpc-vst-plugins docs/EMULATOR_PORTS.md). No-op on same-speed CPUs.
-    fastcores::pin_this_thread();
     int nice_val = 5;                      // the emulator thread yields to MPC's own audio and UI threads
     if (const char *e = getenv("XENIA_NICE")) nice_val = atoi(e);
     if (nice_val) setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), nice_val);
@@ -402,6 +378,7 @@ void emu_main(Inst *in) {
     const bool names_cached = load_names(in, names_cache, rom_key);
     if (names_cached) xlog("[names] from %s", names_cache.c_str());
 
+    fastcores::Placement placement;
     std::unique_ptr<xt::Device> dev;
     std::unique_ptr<synthLib::Plugin> plugin;
     try {
@@ -424,9 +401,10 @@ void emu_main(Inst *in) {
         return;
     }
     xlog("[emu] booted");
-    // Gen2: each emulator thread on a core of its own (DSP A, this thread, MC68331). Sharing the fast-core mask, this thread
-    // often waited on the others' core (in MPC 2026-11-03: 9% -> <2% of a core once separate). No-op on same-speed CPUs.
-    if (fastcores::pin_named("DSP A", 0)) { fastcores::pin_named("MC68331", 2); fastcores::pin_this_to(1); xlog("[emu] threads on separate fast cores"); }
+    const auto workers = dev->getWorkerThreads();
+    if (workers.dsp != pthread_t{}) placement.assign(workers.dsp, workers.microcontroller);
+    clockid_t dsp_clock{};
+    const bool has_dsp_clock = workers.dsp != pthread_t{} && pthread_getcpuclockid(workers.dsp, &dsp_clock) == 0;
 
     float outl[kBlock], outr[kBlock];
     synthLib::TAudioInputs inputs = {};
@@ -443,7 +421,7 @@ void emu_main(Inst *in) {
     bool harvest_done = names_cached;
     if (names_cached) in->names_done = true;
     int harvest_passes = 0;
-    long last_ticks = 0;
+    double last_dsp_seconds = has_dsp_clock ? thread_cpu_seconds(dsp_clock) : -1.0;
     auto last_t = std::chrono::steady_clock::now();
     uint32_t block_no = 0;
     // The name scan keeps the XT sending dumps for ~4 s; notes that reach it meanwhile can be lost (silence) or their note off can
@@ -619,12 +597,13 @@ void emu_main(Inst *in) {
         produce(true);
         in->blocks.fetch_add(1, std::memory_order_relaxed);
 
-        if ((block_no % 690) == 0) {         // ~2 s
+        if (has_dsp_clock && (block_no % 690) == 0) {         // ~2 s in steady playback
             const auto now = std::chrono::steady_clock::now();
-            const long tk = dsp_thread_ticks();
+            const double dsp_seconds = thread_cpu_seconds(dsp_clock);
             const double dt = std::chrono::duration<double>(now - last_t).count();
-            if (dt > 0.1) in->dsp_cpu = (int)((tk - last_ticks) / 100.0 / dt * 100.0);
-            last_ticks = tk;
+            if (last_dsp_seconds >= 0.0 && dsp_seconds >= last_dsp_seconds && dt > 0.1)
+                in->dsp_cpu = static_cast<int>((dsp_seconds - last_dsp_seconds) / dt * 100.0);
+            last_dsp_seconds = dsp_seconds;
             last_t = now;
         }
     }

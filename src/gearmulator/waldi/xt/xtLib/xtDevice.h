@@ -27,6 +27,10 @@ namespace xt
 
 		bool canModifyDspClock() const override { return true; }
 
+#if defined(__linux__)
+		Xt::WorkerThreads getWorkerThreads() { return m_xt.getWorkerThreads(); }
+#endif
+
 	protected:
 		void processAudio(const synthLib::TAudioInputs& _inputs, const synthLib::TAudioOutputs& _outputs, size_t _samples) override;
 
