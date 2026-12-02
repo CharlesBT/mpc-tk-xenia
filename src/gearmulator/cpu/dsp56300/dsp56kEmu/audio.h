@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dsp56kBase/audioRingSize.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -281,7 +283,7 @@ namespace dsp56k
 		auto& getAudioOutputs() { return m_audioOutputs; }
 
 	public:
-		static constexpr uint32_t RingBufferSize = 8192 * 4;
+		static constexpr uint32_t RingBufferSize = g_audioRingSize;
 
 	protected:
 		void readRXimpl(RxFrame& _values);
