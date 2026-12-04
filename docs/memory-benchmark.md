@@ -110,3 +110,20 @@ The One Gen 2 ran MPC OS 3.10.1.12 with two instances in the same project copy. 
 The filmstrip cache grew by 128.11 MiB during the reference pass and 87.15 MiB in the candidate pass. The cache persisted across application restarts and the passes started with different cache contents. The observed difference of 40.96 MiB describes the additions in these two passes. The candidate's application PSS was about 42 MiB higher after the exercise.
 
 **UI-02 visual parity failed.** The captured PLAY page before and after the cutoff drag, the FILTER page and Shadow PLAY matched pixel for pixel in the tested regions after masking the live DSP counter. The effects menu differed at 17,124 of 171,765 pixels (9.97%) in both themes. The selected Off entry changed from inverse fill to an outline and dot, and differences extended to the menu perimeter. A drag reached cutoff 0, the effects menu opened and the centre and edge taps closed it in both builds. Physical Q-Link input had already been verified with the CPU Beta. The graphics comparison checked the visible Q-Link highlight. The full-animation candidate was rejected on visual parity. The reduced-frame and rotating prototypes were left staged for experiments. Paired captures and counters are in `build/perf-2.2.28/graphics-*` and `build/perf-2.2.28/mpc-graphics-*`.
+
+### Follow-up candidate with reference menus
+
+The generator restores the reference pick-list frame, baked captions and inverse-fill selection in both themes. It retains the shared chassis, cropped tab artwork, image deduplication and all seven original filmstrips. The local comparison verified 50 menu definitions and their decoded images, 28 recomposed page backgrounds, the other control definitions and byte-identical Q-Link maps. The generated `TUI.json` SHA-256 is `ab19591ea6540f62e41cc4c02bd89fb1b70c63deebec08fe1fb5788b2ae6b260`. One RGBA copy per unique referenced PNG accounts for 131.83 MiB, down 25.64 MiB from the deduplicated reference estimate of 157.47 MiB. The SDK 1.1 validator reported zero errors and 508 known warnings on the isolated beta package.
+
+The physical comparison used the same `XenG` binary (`ea82a7677a64ea50bbaefcb51d12aae2dc6fd6cde7fe42aa28ef634ce3ca50fa`) for both passes. ACVS rebuilt a fresh 210,404 KiB filmstrip cache to project selection in each pass. The same two-instance project, cutoff drag, menu centre and edge taps, FILTER visit and theme switch followed. The sampled PLAY, FILTER and Shadow regions matched, with the live DSP text masked on the PLAY pages. Both 495 × 347 effects menu regions matched pixel for pixel. Cache use after the exercise was 341,592 KiB with the reference and 322,576 KiB with the candidate, a reduction of 18.57 MiB. App PSS was 804,046 and 812,210 KiB respectively, a difference of +7.97 MiB. Starting PSS also differed (462,647 versus 440,115 KiB). The cache reduction was observed for this pass. A process PSS saving has yet to be demonstrated. Captures and raw counters are in `build/perf-2.2.28/next-campaign/`.
+
+### Application memory after repeated removal
+
+Two warm cycles used the installed `XenC` CPU Beta (`adfbd80be850945b7dbd0d0a77b97ea1b3ee3a4882d6140a019ec8cba07b107e`) in a saved two-instance copy. Both plugin tracks were deleted from the working project, and the original copy was reopened to start the second cycle. ACVS stayed on PID 11672.
+
+| Cycle | PSS with two instances | Immediately after removal | After 60 seconds | Private hugetlb after removal |
+|---|---:|---:|---:|---:|
+| 1 | 665,722 KiB | 559,970 KiB | 559,970 KiB | 368,640 KiB |
+| 2 | 645,082 KiB | 559,970 KiB | 559,970 KiB | 368,640 KiB |
+
+Both zero-instance snapshots had no Xenia module mappings, DSP A threads or MC68331 threads. The filmstrip cache returned to 223,320 KiB and ACVS Locked returned to 555,958 KiB in both cycles. The shared log descriptor count moved from two to one in both cases. One descriptor was already retained by the earlier graphics pass. The application still held the same host PSS and huge pages across these two warm cycles. Raw counters are in `build/perf-2.2.28/next-campaign/sample-ram-*`.

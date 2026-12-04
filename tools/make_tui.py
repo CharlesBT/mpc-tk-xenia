@@ -119,11 +119,6 @@ def image(name, b, file="", colour="0"):
     return entry(name, "Image", {"version": 2, "imageType": "Regular", "colour": colour, "image": file}, b)
 
 
-def fixed_label(name, b, caption, px, colour):
-    return entry(name, "Label", {"version": 1, "textStyle": text_style(round(px / TUI_PX), colour, style="Bold"),
-                                "type": "Text", "handleName": "Data", "text": caption}, b)
-
-
 def label(b, key, h=20, colour=None, just="horizontallyCentred verticallyCentred", style="SemiBold"):
     colour = colour or T("ff26160a", "ffdcdcd6")   # value print on the panel: dark on orange, light grey on black
     return entry("label", "Label", {"version": 1, "textStyle": text_style(h, colour, just, style), "type": "Value", "handleName": "Data"}, b, P(key))
@@ -234,15 +229,19 @@ def arrow_image(w, h, direction, lit):
     return im
 
 
-def list_key(w, h, lit):
-    """Share full-size button images across rows and leave the caption visible underneath."""
+def list_key(w, h, caption, lit, size=15):
+    """A pick-list row: an olive cell, lit = the current choice (blue, white text)."""
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     if lit:
-        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, outline=LCD_INK, width=3)
-        d.ellipse((9, h // 2 - 3, 15, h // 2 + 3), fill=LCD_INK)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=LCD_INK, outline=LCD, width=2)   # LCD inverse: the current choice
     else:
-        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, outline=LCD_EDGE)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 3, fill=LCD, outline=LCD_EDGE, width=1)
+    f = F(size, TIT_B)
+    while f.getlength(caption) > w - 10 and size > 10:
+        size -= 1
+        f = F(size, TIT_B)
+    d.text((w // 2, h // 2), caption, font=f, fill=(198, 222, 86) if lit else LCD_INK, anchor="mm")
     return im
 
 
@@ -325,29 +324,8 @@ def key_button(kids, key, cx, cy, caption, w=108, h=84, r=22, size=15):
 PICK_DEFS = {}
 
 
-def list_panel_art(w, h):
-    rim = T("ff6064b0", "ff3c687a")
-    fill = T("ffa0a6f0", "ff8ec6d6")
-    radius = 8
-    corners = Image.new("RGBA", (32, 32))
-    d = ImageDraw.Draw(corners)
-    d.rounded_rectangle((0, 0, 31, 31), radius, fill="#" + rim[2:])
-    d.rounded_rectangle((2, 2, 29, 29), radius - 1, fill="#" + fill[2:])
-    kids = [
-        image("panel rim vertical", "8 0 %d %d" % (w - 16, h), colour=rim),
-        image("panel rim horizontal", "0 8 %d %d" % (w, h - 16), colour=rim),
-        image("panel fill vertical", "8 2 %d %d" % (w - 16, h - 4), colour=fill),
-        image("panel fill horizontal", "2 8 %d %d" % (w - 4, h - 16), colour=fill),
-    ]
-    for i, (sx, sy, x, y) in enumerate(((0, 0, 0, 0), (24, 0, w - 8, 0),
-                                        (0, 24, 0, h - 8), (24, 24, w - 8, h - 8))):
-        art = corners.crop((sx, sy, sx + radius, sy + radius))
-        kids.append(image("panel corner %d" % i, "%d %d 8 8" % (x, y), save(art, "list_corner_%d.png" % i)))
-    return kids
-
-
 def pick_panel(key, opts):
-    """A pick-list for the choice `key`: a panel with one radio Button per option and a close key, shown only
+    """A drawn pick-list for the choice `key`: a panel with one radio Button per option (text baked in) and a close key, shown only
     while ui_open == its popup index + 1. Shared per option list. Centred on the page; columns grow to fit the height."""
     n = POPUPS.index(key)
     hdr, gap = 46, 4
@@ -360,22 +338,20 @@ def pick_panel(key, opts):
     pw, ph = cols * (cw + gap) + gap + 12, hdr + rows * (ch + gap) + gap + 10
     ck = T("list", "dklist") + "_%d_%s" % (len(opts), hashlib.md5("|".join(opts).encode()).hexdigest()[:8])
     if ck not in PICK_DEFS:
-        kids = list_panel_art(pw, ph)
-        kids.append(fixed_label("heading", "8 0 86 %d" % hdr, "SELECT", 19, T("ff1e2054", "ff103442")))
-        on = save(list_key(cw, ch, True), "list_%dx%d_on.png" % (cw, ch))
-        off = save(list_key(cw, ch, False), "list_%dx%d_off.png" % (cw, ch))
+        im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, pw - 1, ph - 1), 8, fill=T((96, 100, 176), (60, 104, 122)))     # the lens glass of the skin: a thin rim,
+        d.rounded_rectangle((2, 2, pw - 3, ph - 3), 7, fill=T((160, 166, 240), (142, 198, 214)))  # periwinkle (Classic) / cyan (Shadow)
+        d.text((16, hdr // 2 + 1), "SELECT", font=F(19, os.path.join(LIB, "LiberationSans-BoldItalic.ttf")), fill=T((30, 32, 84), (16, 52, 66)), anchor="lm")
+        kids = [entry("panel", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": save(im, ck + "_bg.png")}, "0 0 %d %d" % (pw, ph))]
+        size = 16 if cw >= 200 else 14
         for i, o in enumerate(opts):
             r, c = i % rows, i // rows                 # down the columns
-            x, y = 8 + gap + c * (cw + gap), hdr + r * (ch + gap)
-            rect = "%d %d %d %d" % (x, y, cw, ch)
-            size = 16 if cw >= 200 else 14
-            while F(size, TIT_B).getlength(o) > cw - 40 and size > 10:
-                size -= 1
-            kids.append(image("cell %d" % i, "%d %d %d %d" % (x + 1, y + 1, cw - 2, ch - 2), colour="ffb6ce48"))
-            kids.append(fixed_label("caption %d" % i, "%d %d %d %d" % (x + 20, y, cw - 40, ch), o, size, "ff161a08"))
-            # Keep the button above its label, with the original full touch bounds.
+            on = save(list_key(cw, ch, o, True, size), "%s_%d_on.png" % (ck, i))
+            off = save(list_key(cw, ch, o, False, size), "%s_%d_off.png" % (ck, i))
             kids.append(entry("opt %d" % i, "Button", {"version": 2, "onImage": on, "offImage": off, "buttonId": i, "numButtonsInGroup": len(opts),
-                                                        "handleName": "Data", "gestureBehaviour": GESTURE}, rect))
+                                                        "handleName": "Data", "gestureBehaviour": GESTURE},
+                              "%d %d %d %d" % (8 + gap + c * (cw + gap), hdr + r * (ch + gap), cw, ch)))
         xon = save(key_image(56, 34, "X", True, 18), "x_on.png")
         xoff = save(key_image(56, 34, "X", False, 18), "x_off.png")
         kids.append(entry("close", "Button", {"version": 2, "onImage": xon, "offImage": xoff, "buttonId": 0, "numButtonsInGroup": UI_STEPS,
