@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(xenia_mpc VERSION 0.1.0 LANGUAGES C CXX)
+project(xenia_mpc VERSION 1.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -45,6 +45,12 @@ target_link_libraries(xenia_dsp PUBLIC xtLib wLib hardwareLib 68kEmu synthLib ba
 
 add_executable(xenia_engine_test test/engine_test.cpp)
 target_link_libraries(xenia_engine_test PRIVATE xenia_dsp)
+
+add_executable(xenia_bounce_mode_test EXCLUDE_FROM_ALL test/bounce_mode_test.cpp)
+target_include_directories(xenia_bounce_mode_test PRIVATE src)
+
+add_executable(xenia_core_topology_test EXCLUDE_FROM_ALL test/core_topology_test.cpp)
+target_include_directories(xenia_core_topology_test PRIVATE src/dsp)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(xenia_dsp_memory_test EXCLUDE_FROM_ALL test/dsp_memory_test.cpp)

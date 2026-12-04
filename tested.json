@@ -32,5 +32,12 @@
     "firmware": "MPC OS 3.10.1",
     "date": "2026-11-15",
     "note": "Tested as the beta build (Xenia 2 Beta): the new PLAY page, the dial, LCD source pick-lists, bigger Play knobs, the +FAV keyboard, both skins, knobs at 0. Not tried on the device: save/reload, the install.sh upgrade."
+  },
+  {
+    "version": "1.1.1",
+    "device": "MPC One Gen 2",
+    "firmware": "MPC OS 3.10.1.12",
+    "date": "2026-12-04",
+    "note": "Candidate code before the version bump. The isolated XenP beta reported zero dropouts on both tracks during 181 seconds of looped project playback. The ARM64 harness also reported zero new dropouts in 180 seconds at 48 kHz with the reference project loaded. Final release-package Arranger bounce acceptance is pending. See docs/cpu-benchmark.md."
   }
 ]

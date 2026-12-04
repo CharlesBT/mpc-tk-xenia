@@ -41,6 +41,8 @@ In the preliminary two-instance MPC One Gen 2 run, both DSPs occupied core 4, bo
 
 The CPU candidate assigns each DSP to the allowed fast core with the fewest Xenia DSPs. It places the instance's audio producer and MC68331 on the available cores and reserves the last fast core for the MPC where the topology allows. The CPU display reads the instance DSP thread clock.
 
+The final CPU candidate moves the MCU sharing the first DSP core after the live ring has refilled and raises the refill target by 256 frames. The loaded-project harness counted zero new dropouts on both instances during three minutes at 48 kHz. [Final CPU measurements](cpu-benchmark.md#move-only-the-mcu-sharing-the-first-dsp-core)
+
 The two ESSI interfaces have one input and one output queue each. At 32,768 frames, the four queues account for about 80.5 MiB of AArch64 ring storage per DSP. At 4,096 frames, the calculated allocation is about 70.4 MiB lower per single-DSP instance. The engine produces 128-frame blocks, the XT splits large requests into chunks of up to 1,024 frames and the internal latency limit is half the ring capacity. The [December 4 ring A/B](memory-benchmark.md#gearmulator-2228-ring-ab-on-mpc-one-gen-2) measured PSS, peak RSS and immediate post-unload PSS.
 
 The Windows ESSI test passed after 64 wraps of each input and output queue, using batched 2,048-frame reads and checking sample order. The December 4 ARM64 Release passed the DSP-memory probe, the transport-clock probe, the cross-version VST state checks and the engine suite with XT ROM 2.33.
@@ -60,12 +62,41 @@ The One Gen 2 ran MPC OS 3.10.1.12 with the installed Xenia CPU Beta `XenC`, mod
 
 **AUD-05 failed on audio continuity.** Bounce to Audio Track was performed before adding automation. It used Selected Clip, Arrangement and a zero-second tail and produced 352,800 stereo 24-bit PCM frames at 44.1 kHz. The new clip starts at tick zero, uses source frames 0–352,799 and has Warp enabled. The four measured attacks were 51.45, 5.62, 22.86 and 5.26 ms after their scheduled note positions. In the 50–280 ms portion of each held note, the longest simultaneous dips below −90 dBFS were 37.73, 140.86, 130.61 and 101.59 ms. The saved project reopened with both instruments muted and the separate bounced track produced a stereo mixer signal peaking at −31.79 dB. The WAV and captures are in `build/perf-2.2.28/`.
 
+### Follow-up on accelerated Arranger renders
+
+The baseline `XenD` trace (ELF SHA-256 `9eefd10a91c07da0ab5faad1d2639aa9e1c9d33eefff0e351d79bd6a06c9fdc4`) measured 2,757 musical callbacks of 128 frames at 44.1 kHz in 0.399 seconds of wall time. The host reported process level zero and issued stop, reconfiguration and start events. Across the two instances, 5,025 musical callbacks received no engine audio. The WAV captured in the baseline comparison had a 132.52 ms dip within a held note.
+
+The fix uses the explicit VST offline level when available. With process level zero, three consecutive accelerated intervals after a processing restart and block-size reconfiguration confirm offline operation. Offline audio uses bounded demand on the emulator thread, with production limited to the requested engine frames. The live path still drains the ring without waiting for production.
+
+**AUD-05 passed on the 44.1 kHz Arranger fixture with the instrumented fix**, SHA-256 `8a7d8bee355d91477454d36131c67805734bef0c3cc8987ff05fdcc4ecc22a3d`. Both instances delivered every requested frame during the 2,757 musical callbacks. One 128-frame underrun followed the render on the idle second instance. Musical rendering took 4.742 seconds. The corrected eight-second, stereo 24-bit WAV has attacks at 7.85, 7.64, 7.73 and 8.34 ms after the scheduled note positions. The longest dip in the same held-note windows was 0.02 ms. The audio clip starts at tick zero with source frames 0–352,799 and Warp enabled. After saving and reopening, the corrected track played in solo with a −35.90 dB stereo meter reading. The prior bounce and both instrument tracks were silent during the replay. The corrected WAV SHA-256 is `aa26b61f824196ef8ed299844b350332f312c247dcee7274b277317cdcf9aab2`. See `bounce-fixed-trace-summary.log`, `bounce-fixed-wav-summary.log` and `replay-solo-meter.png` under `build/perf-2.2.28/next-campaign/`.
+
+The cadence regression test covers an unarmed burst, an ordinary paced restart, an accelerated restart, a preroll pause and the return to live. It passed natively on Windows. The rebuilt ARM64 VST host suite also passed with XT ROM 2.33, including project state from Xenia 0.1.2 and live playback at 48 kHz. The uninstrumented Release ELF SHA-256 is `fc09dddec66d4dd513b9c5d046ed36ff1e70d86bed930c73cafc6227241b6355`. Its package with the reference-menu skin passed SDK validation with zero errors and the 508 known Q-Link warnings. The host test transcript is `build/perf-2.2.28/followup-host.log`.
+
 ### Remaining acceptance coverage
 
 The [December 3 follow-up](cpu-benchmark.md#follow-up-on-mpc-one-gen-2) records the affinity comparison, release probes and the initial application playback and project reopen checks. The [December 4 extended runs](cpu-benchmark.md#december-4-extended-standalone-runs) reproduced dropouts with the CPU Beta project open and recorded zero on one held-note run with the app idle.
 
+[Two warm application cycles](memory-benchmark.md#application-memory-after-repeated-removal) held the same resident memory immediately after unload and after 60 seconds.
+
 | Case | Procedure |
 | --- | --- |
-| PERF-01 / PERF-02 | Repeat the project-open and app-idle runs with the same harness executable, isolate the application workload and correlate it with the underruns. Use a matched A/B for any fix. |
-| LIF-02 | Check resident memory at 60 s after unload and across repeated cycles in the MPC application. The ring A/B and follow-up cover immediate and 60-second residual memory in the standalone harness. |
-| AUD-05 | Correlate the recorded WAV gaps with host cadence and producer underruns. Repeat the Arranger render and its independent playback after any fix. |
+| PERF-01 / PERF-02 | The selected affinity change passed the two-instance playback criterion with the reference project loaded and in the MPC application copy. The harness measured higher aggregate CPU time and lower contention on core 4. [Final CPU campaign](cpu-benchmark.md#move-only-the-mcu-sharing-the-first-dsp-core) |
+| AUD-05 | Qualify the uninstrumented package and cover accelerated rendering at 48 kHz where supported, automation during the render and interrupted takes. |
+
+### Xenia 1.1.1 release candidate
+
+The December 4 preparation used the vendored MPC Plugin SDK 1.1 and the Windows Zig cross-build for `aarch64-linux-gnu.2.36`, tuned for Cortex-A55. Both ZIPs contain the same uninstrumented `XenA` ELF, SHA-256 `3a2b6bf615df20943a99fb96e35f3ed43906bba2b7eedc6a6f46db6c2105736b`. The SDK archive places the module at `xenia-arm64.so` relative to the plugin folder. The OpenMPC archive places it at `xenia.so`.
+
+| Check | Result | Observation |
+|---|---|---|
+| VST host contract and bounce routing | Pass on Windows with a simulated engine | Vendor version 1101, UID `XenA` and 391 parameters. An explicit offline render delivered both channels at 44.1 and 48 kHz, and stop returned to live routing. |
+| Bounce cadence and CPU topology regressions | Pass on Windows | The bounce state machine covered ordinary and accelerated restarts, preroll and stopping. The topology test covered the One Gen 2 layout, a constrained host mask and a homogeneous layout. |
+| Full native test suite with XT ROM | Blocked locally | `release.sh 1.1.1` stopped in the host test because the workstation lacked the XT ROM and legacy project chunk. The SDK package step reused the ARM64 cross-build and the standard catalog script built both ZIPs. |
+| BLD-02 | Pass for ARM64 | The staged package and extracted SDK ZIP each had zero SDK validation errors and 508 known Q-Link warnings. The ELF exports `VSTPluginMain`, needs `libc.so.6` and `libm.so.6`, and retains its finalization section. |
+| BLD-03 | Pass for SDK and OpenMPC | CRC, SHA-256, plugin identity, XML versions, binary, skin files and licenses matched the intended contents. ROM and bank directories contain only placeholders. The OpenMPC catalog validator reported zero warnings. |
+| AUD-05 in the MPC application | Not run on the 1.1.1 package | The two prepared project copies use four notes over eight seconds at 120 BPM. One copy adds the recorded cutoff automation. The device run will measure the WAV and clip, then check replay after reopening, an interrupted render and return to live playback. |
+
+| Archive | SHA-256 |
+|---|---|
+| `Xenia-1.1.1-mpc-sdk.zip` | `97d2a4164a944f9a075cc16b20799d6c4f0cee491bffc1beb1fee5d46cd1cde2` |
+| `Xenia-1.1.1-mpc-aarch64.zip` | `41e9a08d7d4f33f8ce1305c43038703bee6be4bcb94a2d08a205f181311216b7` |

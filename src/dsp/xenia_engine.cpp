@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -52,7 +53,7 @@ namespace {
 
 constexpr int kRate = 44100, kBlock = 128;
 constexpr int kRingFrames = 16384;               // power of two
-constexpr int kTargetFill = 1024;                // frames the emulator thread keeps queued (~23 ms)
+constexpr int kTargetFill = 1280;                // frames the emulator thread keeps queued (~29 ms)
 constexpr int kBanks = 2, kPerBank = 100, kPatchSlots = 30, kDumpLen = 265;   // kBanks: the ROM's banks A and B (user banks follow)
 constexpr int kBankTiles = 10, kMaxBanks = 64, kMaxPerBank = 256;
 constexpr int kNameOff = 247, kNameLen = 16;     // in a single dump including its sysex header
@@ -136,6 +137,14 @@ struct Inst {
     std::atomic<uint32_t> wr{0}, rd{0};
     std::atomic<uint32_t> underruns{0}, blocks{0};
     std::atomic<int> dsp_cpu{0};
+
+    // Offline reads publish an end frame. Only the offline caller can wait;
+    // the live consumer continues to drain the ring without taking this lock.
+    std::mutex offline_mutex;
+    std::condition_variable offline_changed;
+    std::atomic<bool> offline_requested{false};
+    bool offline_active = false;
+    uint32_t offline_target = 0;
 
     /* host -> emulator */
     std::mutex qm;
@@ -465,7 +474,7 @@ void emu_main(Inst *in) {
         plugin->addMidiEvent(request_single(bank, prog));
     };
 
-    auto produce = [&](bool to_ring) {
+    auto produce = [&](int frames) {
         std::vector<Cmd> cmds;
         HostTransport transport;
         {
@@ -522,7 +531,8 @@ void emu_main(Inst *in) {
             sent++;
         }
         // names of the ROM sounds, a few requests per block until every one is known (current bank first)
-        if (!harvest_done && !want.active && (int64_t)block_no - last_note_block > 690 && (block_no & 3) == 0) {
+        if (!harvest_done && !want.active && !in->offline_requested &&
+            (int64_t)block_no - last_note_block > 690 && (block_no & 3) == 0) {
             while (next_req < kBanks * kPerBank) {
                 const int bank = (first_bank + next_req / kPerBank) % kBanks, prog = next_req % kPerBank;
                 next_req++;
@@ -550,7 +560,7 @@ void emu_main(Inst *in) {
         // the block being produced here when there is audio queued in the ring.
         const uint32_t ahead = in->wr.load(std::memory_order_relaxed) - transport.frame;
         const double ppq = transport.ppq + ahead * transport.bpm / (60.0 * kRate);
-        plugin->process(inputs, outputs, kBlock, static_cast<float>(transport.bpm),
+        plugin->process(inputs, outputs, frames, static_cast<float>(transport.bpm),
                         ppq, transport.playing, transport.bpm > 0.0);
         block_no++;
 
@@ -589,10 +599,9 @@ void emu_main(Inst *in) {
             }
         }
 
-        if (!to_ring) return;
         const float g = in->gain.load() / 100.0f;      // full scale = 1.0; above it passes on, only a runaway value is held at +-8
         uint32_t w = in->wr.load(std::memory_order_relaxed);
-        for (int i = 0; i < kBlock; i++) {
+        for (int i = 0; i < frames; i++) {
             in->ring[(w & (kRingFrames - 1)) * 2] = std::max(-8.0f, std::min(8.0f, outl[i] * g));
             in->ring[(w & (kRingFrames - 1)) * 2 + 1] = std::max(-8.0f, std::min(8.0f, outr[i] * g));
             w++;
@@ -605,14 +614,40 @@ void emu_main(Inst *in) {
     ask_for_sound(in->bank.load() < kBanks ? in->bank.load() : 0, in->bank.load() < kBanks ? in->preset.load() : 0);
     in->set_status("Warming up...");
     // (the first sound's edit buffer must have arrived, or the first notes play the ROM's power-on state: silence)
-    for (int i = 0; (i < kTargetFill / kBlock + 2 || (want.active && i < 4000)) && !in->stop; i++) produce(true);
+    for (int i = 0; (i < kTargetFill / kBlock + 2 || (want.active && i < 4000)) && !in->stop; i++) produce(kBlock);
     in->ready = true;
     in->set_status("Ready - ROM loaded");
     xlog("[emu] ready");
 
+    bool redistribute = placement.canSeparateWorkers();
     while (!in->stop) {
-        const uint32_t fill = in->wr.load(std::memory_order_relaxed) - in->rd.load(std::memory_order_acquire);
-        if (fill >= (uint32_t)kTargetFill || fill + kBlock > (uint32_t)kRingFrames) {
+        const uint32_t consumed = in->rd.load(std::memory_order_acquire);
+        const uint32_t fill = in->wr.load(std::memory_order_relaxed) - consumed;
+        int frames = kBlock;
+        const bool offline = in->offline_requested.load(std::memory_order_acquire);
+        if (offline) {
+            std::unique_lock<std::mutex> lock(in->offline_mutex);
+            if (!in->offline_requested || in->stop) continue;
+            const uint32_t produced = in->wr.load(std::memory_order_relaxed);
+            if (!in->offline_active) {
+                // Discard the live lookahead. New audio begins at the next demand.
+                in->rd.store(produced, std::memory_order_release);
+                in->offline_target = produced;
+                in->offline_active = true;
+                in->offline_changed.notify_all();
+            }
+            in->offline_changed.wait(lock, [&] {
+                return in->stop || !in->offline_active || in->offline_target != produced;
+            });
+            if (in->stop || !in->offline_active) continue;
+            frames = static_cast<int>(std::min<uint32_t>(in->offline_target - produced, kBlock));
+        } else if (fill >= (uint32_t)kTargetFill || fill + kBlock > (uint32_t)kRingFrames) {
+            // Confirm that live playback has started and let the ring refill
+            // before moving any worker. Leave firmware startup on its original placement.
+            if (redistribute && consumed >= kRate) {
+                placement.startSteadyPlayback(workers.microcontroller);
+                redistribute = false;
+            }
             std::this_thread::sleep_for(std::chrono::microseconds(500));
             continue;
         }
@@ -621,7 +656,11 @@ void emu_main(Inst *in) {
             dev->setDspClockPercent((uint32_t)want_clock);
             applied_clock = want_clock;
         }
-        produce(true);
+        produce(frames);
+        if (offline) {
+            std::lock_guard<std::mutex> lock(in->offline_mutex);
+            in->offline_changed.notify_all();
+        }
         in->blocks.fetch_add(1, std::memory_order_relaxed);
 
         if (has_dsp_clock && (block_no % 690) == 0) {         // ~2 s in steady playback
@@ -655,7 +694,11 @@ void *eng_create(const char *dir) {
 void eng_destroy(void *p) {
     Inst *in = (Inst *)p;
     if (!in) return;
-    in->stop = true;
+    {
+        std::lock_guard<std::mutex> lock(in->offline_mutex);
+        in->stop = true;
+        in->offline_changed.notify_all();
+    }
     if (in->th.joinable()) in->th.join();
     delete in;
 }
@@ -978,3 +1021,39 @@ const mpc_engine_t engine = {eng_create, eng_destroy, eng_midi, eng_set, eng_get
 
 extern "C" const mpc_engine_t *mpc_engine(void) { return &engine; }
 extern "C" void xenia_render_float(void *p, float *out, int frames) { render_float((Inst *)p, out, frames); }
+
+extern "C" bool xenia_begin_offline(void *p) {
+    auto* in = static_cast<Inst*>(p);
+    if (!in->ready.load(std::memory_order_acquire)) return false;
+    std::unique_lock<std::mutex> lock(in->offline_mutex);
+    in->offline_requested.store(true, std::memory_order_release);
+    in->offline_changed.wait_for(lock, std::chrono::milliseconds(250), [&] {
+        return in->offline_active || in->stop;
+    });
+    if (!in->offline_active) in->offline_requested.store(false, std::memory_order_release);
+    return in->offline_active;
+}
+
+extern "C" void xenia_end_offline(void *p) {
+    auto* in = static_cast<Inst*>(p);
+    std::lock_guard<std::mutex> lock(in->offline_mutex);
+    in->offline_requested.store(false, std::memory_order_release);
+    in->offline_active = false;
+    in->offline_changed.notify_all();
+}
+
+extern "C" void xenia_render_offline(void *p, float *out, int frames) {
+    auto* in = static_cast<Inst*>(p);
+    {
+        std::unique_lock<std::mutex> lock(in->offline_mutex);
+        if (in->offline_active) {
+            const uint32_t rd = in->rd.load(std::memory_order_relaxed);
+            in->offline_target = rd + static_cast<uint32_t>(frames);
+            in->offline_changed.notify_all();
+            in->offline_changed.wait_for(lock, std::chrono::milliseconds(250), [&] {
+                return !in->offline_active || in->stop || in->wr.load(std::memory_order_acquire) - rd >= static_cast<uint32_t>(frames);
+            });
+        }
+    }
+    render_float(in, out, frames);
+}

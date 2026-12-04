@@ -127,3 +127,78 @@ The Release module from `cabbbcf` (SHA-256 `ad315d8276af54a2d16e29597820dcac81fe
 | Held, 48 kHz, app idle at project selection | 121.34% | 8.46 / 224.88 µs | 0 | 0.19897 |
 
 All callback maxima remained within the block periods and the DSP threads occupied cores 4 and 5. The two runs with the CPU Beta project open failed the audio continuity criterion. The single idle run passed that criterion with the same Release module and an equivalent harness build with optional post-unload sampling disabled. Repeat each condition and isolate the application workload before attributing the difference. The short December 3 affinity A/B and these longer runs cover distinct binary revisions and workloads. Full output is in `build/perf-2.2.28/dec04-final.log` and `build/perf-2.2.28/dec04-post.log`.
+
+### Matched runs at project selection and with the CPU Beta project loaded
+
+All four 60-second held-note runs used the same `cabbbcf` Release module, the same harness executable (SHA-256 `720eebd9900628ea594ec6bb7e22644faf2584021efbfb6d9de6c79b1a3bae3a`), two instances, 48 kHz, 128-frame callbacks and a two-second warm-up. The loaded runs held the application's transport stopped on the same saved two-instance CPU Beta project. The harness and the MPC application use separate process-level affinity tables.
+
+| Application | Take | Harness CPU | Callback p99 / maximum | New dropouts | Core 4 busy |
+|---|---:|---:|---:|---:|---:|
+| Project selection | 1 | 119.43% | 7.88 / 153.42 µs | 0 | 54.3% |
+| Project selection | 2 | 121.32% | 8.46 / 297.21 µs | 0 | 47.9% |
+| CPU Beta project loaded | 1 | 121.73% | 10.21 / 309.75 µs | 2,208 | 98.7% |
+| CPU Beta project loaded | 2 | 122.37% | 11.67 / 149.04 µs | 2,320 | 98.7% |
+
+The loaded runs put a DSP and an MC68331 thread from each process on core 4. Both loaded trials had the great majority of new dropouts on one harness instance and all callbacks completed before the block deadline. The comparison and per-thread CPU deltas are in `build/perf-2.2.28/next-campaign/cpu-{idle,loaded}-release-held-*`.
+
+A separate diagnostic build logged callback cadence and ring delivery for both harness instances. Callback intervals at the 1st and 99th percentiles spanned 0.963–1.037 block periods. The affected instance missed data in 2,532 callbacks across warm-up and measurement. Its 1st-percentile ready ring fill was zero and it returned 324,096 fewer 44.1 kHz engine frames than requested. The other instance missed data in 27 callbacks. The trace is in `build/perf-2.2.28/next-campaign/cpu-loaded-trace-held-1`.
+
+Applying a 4–6 affinity mask to just the two harness MC68331 threads after readiness with `taskset` reduced the new dropout count to 1 and 0 in two repeats with the project still loaded. Harness CPU increased to 130.53% and 130.78% while RMS increased to 0.19663 and 0.19978. The scheduler ran the MCU threads for approximately 24% of a core each. The app retained its original module. The mask intervention traces are in `build/perf-2.2.28/next-campaign/cpu-loaded-flex-held-*`.
+
+A Release candidate with broad MCU affinity from startup (SHA-256 `abf6594269b6ff4462aadc08f5558a196bb23e4541bd2cdad9c56d21072b24d0`) failed in a separate run with the CPU Beta project copy loaded. It counted 8,768 new dropouts, used 137.15% CPU, and measured RMS 0.17216 with callback p99/max of 11.67/62.71 µs. One harness MCU used roughly 49% of a core. That startup change was reverted. It remains to compare a targeted change after readiness with the external affinity intervention using the same project and executable. See `build/perf-2.2.28/next-campaign/cpu-loaded-candidate-held-1.log`.
+
+A second Release candidate kept the original startup pinning and widened the MCU mask after the XT ring warm-up (SHA-256 `83aa063f0a9d9cd82ae0b12f6a63967853a5cfa39bc425c6fd00ac9f90a95d08`). One 60-second run with the same project copy loaded measured 37 new dropouts, 131.37% of one core, RMS 0.19842 and callback p99/max of 10.21/418.26 µs. The case still fails the zero-dropout criterion. Compare with the near-zero external intervention before changing the default affinity. See `build/perf-2.2.28/next-campaign/cpu-loaded-deferred-held-1.log`.
+
+### Worker separation acceptance campaign
+
+The saved loaded-project traces place the DSP, MC68331 and block producer on three fast cores, with core 7 reserved for the host audio thread. With the externally widened MCU masks, cores 4 and 5 still reached about 89% use and the four audio producers across ACVS and the harness took about 40–43% of one fast core in total. The earlier baseline lost frames throughout the 60-second window. The affected instance lost up to seven consecutive callbacks while the host continued requesting them at the expected rate.
+
+The initial candidate kept the boot placement while the firmware started. After at least 2,048 engine frames had been consumed and the live ring had refilled, it kept the DSPs on their assigned cores, let each MCU run on any of the three allowed fast cores and moved the block producer to the allowed efficiency cores. The inherited CPU mask and the reserved host core bounded this change. It retained the reference's 1,024-frame refill target. The companion artefact added 256 frames of refill target, equivalent to up to 5.80 ms of additional queued audio. Both kept the same ring allocation.
+
+| Artefact | Standalone ELF SHA-256 | Isolated application beta ELF SHA-256 |
+|---|---|---|
+| Reference with the verified bounce change | `fc09dddec66d4dd513b9c5d046ed36ff1e70d86bed930c73cafc6227241b6355` | Existing `XenC` project for concurrent load |
+| Separated workers | `e24338c0dd3d8878947db1cd08e85277d587572d74070e104e6708c66748e0aa` | `2f3719b6faa179890141a3f6f3612cfc81c7b75e6e63865c059d76f5f8f91f78` |
+| Separated workers with additional headroom | `4a3b739efa168ae0517f9636e71713bb3bc90727f2704982d517d2d9a3af52ec` | `82cc6d799d1cd54cd1bffb17df5021241b8cd4a1720c2d8729ed46ee79fd00e7` |
+| Flexible MCU with additional headroom and the original producer placement | `78612fdd0a464c00464bb750d87c86c2259fcc2b43408eea679213b74e9164b9` | `850c7dbd9f8ed11516af3a3f09515f4bdbb1d8d2eb0791d04beb260c6eedb99e` |
+
+Native topology and bounce-mode regressions passed. All ARM64 beta packages passed the SDK validator with zero errors and the 508 known Q-Link warnings. The physical comparison uses the same standalone harness, XT ROM 2.33, 128-frame callbacks, and the saved two-instance reference project loaded with transport stopped. Compare four 60-second runs in ABBA order at 48 kHz. A candidate needs zero new dropouts on each instance, no over-deadline callbacks, and audio output for the full workload. Confirm the selected build with a preset-change run at 44.1 kHz, a 180-second held run, and the two-instance project copy in the application. Test artefacts and the campaign runner are under `build/perf-2.2.28/cpu-final/`.
+
+#### Loaded reference project, 60-second ABBA
+
+The first reference preflight reached the measured interval, then stalled during the first instance close while its notes were still held. Its raw output is archived separately. The rebuilt harness (`2e700e047b266bfe236ffb969ba54f28a4007688ed01afb7647d0e3b5e4d0a60`) reads both final counters before teardown and releases the notes after each measured interval. The reference and candidates use that same harness.
+
+| Take | New dropouts by instance | CPU, percentage of one core | Callback p99 / max | Clean close |
+|---|---:|---:|---:|---|
+| Reference 1 | 19 / 2,128 | 122.86% | 10.50 / 186.38 µs | Yes |
+| Separated 1 | 11 / 12 | 243.21% | 11.67 / 1,763.15 µs | Yes |
+| Separated 2 | 41 / 43 | 248.02% | 11.38 / 1,903.44 µs | Yes |
+| Reference 2 | 2,369 / 58 | 122.29% | 10.50 / 77.00 µs | Yes |
+
+The separated variant moved both producers to cores 0–3 and reduced fast-core contention. Producers used about 67% of one core each on the first run. The variant still missed audio and its process CPU time approximately doubled. Increasing its refill target to 1,280 frames produced 19 / 15 and 22 / 31 dropouts at 242.72% and 247.10% CPU respectively.
+
+Keeping the producers on their original cores while widening both MCU masks to the full fast group produced 8 / 2 dropouts at 132.40% in the first take. It produced 8,254 / 5 at 140.93% in the second take. In that run one MCU used 51.34% of a core while its DSP used 18.12%, and the harness timed out closing the first instance after recording both counters. The active MCU can poll the DSP during a render. The next variants restrict that MCU to the other fast cores and wait for one second of consumed live audio before changing its affinity. Their 1,280- and 1,536-frame refill targets add up to 5.80 and 11.61 ms of engine queueing respectively. The producer pins and reserved host core are the same as the reference.
+
+#### Move only the MCU sharing the first DSP core
+
+For two instances the second instance's startup MCU normally shares the first DSP core. The candidate moves just that MCU to the allowed efficiency cores after one second of consumed frames and a full live ring. It keeps both producers and DSPs on their existing fast cores. The rebuilt standalone Release matches the tested module byte for byte (SHA-256 `f1d3ca338c7d4c9b01e72e5a396d4dc966e0042f47e7c863d1b7fbe5733c40c2`). The `XenP` beta package uses ELF `e4efaaa7a8e37f19ff9e0f222cb3304790e7560e05d06e99a6de78e13623a0d8` for the application check. The Release and beta packages passed SDK validation with zero errors and the 508 known warnings.
+
+| Workload | Duration | Dropouts by instance | CPU | Callback p99 / max | Onset |
+|---|---:|---:|---:|---:|---:|
+| Held, 48 kHz, take 1 | 60 s | 0 / 0 | 172.53% | 9.63 / 240.34 µs | 41.06 ms |
+| Held, 48 kHz, take 2 | 60 s | 0 / 0 | 174.37% | 9.04 / 232.46 µs | 38.04 ms |
+| Preset changes, 44.1 kHz | 60 s | 0 / 0 | 177.79% | 5.83 / 82.54 µs | 34.60 ms |
+| Held, 48 kHz, confirmation | 180 s | 0 / 0 | 174.20% | 9.33 / 945.60 µs | 37.29 ms |
+
+The first two held trials lowered core 4 busy time from 98.5% in the first reference run to 82.4% and 83.1%. Total harness CPU time increased because the second MCU used about 64% of an efficiency core. The harness ran its two active instances alongside the two instances in the loaded MPC reference project. Callback time stayed under 2.67 ms at 48 kHz and under 2.90 ms at 44.1 kHz. The 180-second take had no missed callback deadlines, RMS 0.205735 and a clean close. The harness logged 282 float samples whose magnitude exceeded full scale during that take. The new 1,280-frame refill target adds up to 5.80 ms of queued engine audio. The harness read the starting counters after two seconds of warm-up with no test notes. At that point the counters were 0 / 33, 69 / 0 and 35 / 0 across the three held takes, and stayed at those values while the notes played.
+
+#### Playback in the MPC project copy
+
+The December 4 application test used `0 0 Xenia CPU Validation.xpj`, derived from `0 Xenia CPU Beta.xpj` via the corrected Q-Link copy. The two programs retain their saved sounds, note events and settings. The copy clears the inherited Q-Link mappings and points the two tracks to the isolated `XenP` beta. The test looped the four-bar arrangement at 120 BPM with both instrument tracks enabled.
+
+| Track | Sound | Dropouts before | Dropouts after |
+|---|---|---:|---:|
+| Plugin 001 | B034 WarmPad | 0 | 0 |
+| Plugin 001-1 | A001 CS-80 | 0 | 0 |
+
+The two process snapshots span 181.01 seconds with the same application, DSP and MCU thread IDs. Both mixer channels showed audio at the start and end. The plugin counters were read during playback, with the standalone harness stopped. The trace is in `build/perf-2.2.28/cpu-final/app-playback-{start,end}.log` and the mixer and counter captures are in `build/perf-2.2.28/next-campaign/cpu-copy-*.png`. After the check the isolated beta was set aside, the app restarted and the SHA-256 checks confirmed the reference project, test copy and existing CPU Beta package on disk.
