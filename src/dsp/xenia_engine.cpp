@@ -62,8 +62,33 @@ constexpr int kDeviceId = 0x7f;                  // omni
 
 using Dump = std::vector<uint8_t>;
 
+std::mutex g_log_mutex;
 FILE *g_log = nullptr;
+unsigned g_log_users = 0;
+
+struct LogSession {
+    LogSession() {
+        std::lock_guard<std::mutex> lock(g_log_mutex);
+        if (g_log_users++ == 0) {
+            const char *path = getenv("XENIA_LOG");
+            g_log = fopen(path ? path : "/tmp/xenia.log", "a");
+        }
+    }
+
+    LogSession(const LogSession &) = delete;
+    LogSession &operator=(const LogSession &) = delete;
+
+    ~LogSession() {
+        std::lock_guard<std::mutex> lock(g_log_mutex);
+        if (--g_log_users == 0 && g_log) {
+            fclose(g_log);
+            g_log = nullptr;
+        }
+    }
+};
+
 void xlog(const char *fmt, ...) {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
     if (!g_log) return;
     va_list ap;
     va_start(ap, fmt);
@@ -101,6 +126,7 @@ uint8_t checksum(const Dump &d) {     // over the parameter bytes, stored before
 }
 
 struct Inst {
+    LogSession log;
     std::string dir;
     std::thread th;
     std::atomic<bool> stop{false}, ready{false}, failed{false}, names_done{false};
@@ -115,6 +141,7 @@ struct Inst {
     std::mutex qm;
     std::vector<Cmd> q;
     HostTransport transport;
+    int next_midi_bank = -1;                                   // bank select held until a valid program change
 
     /* what the UI reads: the edit buffer's raw parameter bytes, the current sound */
     std::atomic<uint8_t> raw[256];
@@ -203,7 +230,7 @@ void tune_thread() {
 /* The sound the host last asked for; the dump arrives from the device (or its cache) some blocks later */
 struct Want { bool active = false; int bank = 0, prog = 0; int waited = 0; };
 
-void apply_loaded(Inst *in, const Dump &d, int bank, int prog) {
+void apply_loaded(Inst *in, const Dump &d) {
     Dump e = d;
     e[5] = kEditBuffer;
     e[6] = 0;
@@ -218,7 +245,7 @@ void apply_loaded(Inst *in, const Dump &d, int bank, int prog) {
         snprintf(in->cur_name, sizeof in->cur_name, "%s", nm);
     }
     for (int i = 0; i < XT_NUM_PARAMS; i++) in->raw[g_xt_params[i].idx].store(e[kParamOff + g_xt_params[i].idx]);
-    if (bank >= 0) { in->bank = bank; in->preset = prog; }
+    // The host-side selection may have advanced while this dump was in flight.
     in->bump();
 }
 
@@ -314,7 +341,7 @@ void load_user_banks(Inst *in) {
 int nbanks(const Inst *in) { return kBanks + (int)in->ubanks.size(); }
 int bank_count(const Inst *in, int b) { return b < kBanks ? kPerBank : b < nbanks(in) ? (int)in->ubanks[b - kBanks].sounds.size() : 0; }
 std::string bank_label(const Inst *in, int b) { return b < kBanks ? std::string("BANK ") + (char)('A' + b) : b < nbanks(in) ? in->ubanks[b - kBanks].name : ""; }
-bool sound_known(Inst *in, int b, int q) { return b < kBanks ? in->have[b][q] : q < bank_count(in, b); }   // sm held for ROM banks
+bool sound_known(Inst *in, int b, int q) { return b >= 0 && q >= 0 && q < bank_count(in, b) && (b >= kBanks || in->have[b][q]); }   // sm held for ROM banks
 std::string sound_name(Inst *in, int b, int q) { return b < kBanks ? std::string(in->names[b][q]) : q < bank_count(in, b) ? in->ubanks[b - kBanks].names[q] : ""; }
 
 // "XNN1 <rom hash>\n" then one "<bank> <prog> <name>" line per sound
@@ -471,7 +498,7 @@ void emu_main(Inst *in) {
                 break;
             case C_LOADDUMP:
                 memset(dirty, 0, sizeof dirty);
-                apply_loaded(in, c.dump, -1, 0);
+                apply_loaded(in, c.dump);
                 if (!in->ready.load()) { deferred = c.dump; break; }   // the firmware may not be up yet: sent when it first answers
                 want.active = false;
                 plugin->addMidiEvent(dump_event(c.dump));
@@ -549,7 +576,7 @@ void emu_main(Inst *in) {
                 xlog("[sound] loaded %d/%d \"%s\"", bank, prog, in->names[bank][prog]);
                 if (!deferred.empty()) {                     // a project's sound given before the boot: it wins over the ROM's
                     plugin->addMidiEvent(dump_event(deferred));
-                    apply_loaded(in, deferred, -1, 0);
+                    apply_loaded(in, deferred);
                     deferred.clear();
                 } else {
                     Dump d(sx.begin(), sx.end());
@@ -557,7 +584,7 @@ void emu_main(Inst *in) {
                     d[6] = 0;
                     d[d.size() - 2] = checksum(d);
                     plugin->addMidiEvent(dump_event(d));
-                    apply_loaded(in, d, bank, prog);
+                    apply_loaded(in, d);
                 }
             }
         }
@@ -615,15 +642,14 @@ void emu_main(Inst *in) {
 /* ------------------------------------------------------------------ the engine interface */
 
 void *eng_create(const char *dir) {
-    if (!g_log) g_log = fopen(getenv("XENIA_LOG") ? getenv("XENIA_LOG") : "/tmp/xenia.log", "a");     // small: boot, sound changes, dumps
-    Inst *in = new Inst();
+    auto in = std::make_unique<Inst>();
     in->dir = dir ? dir : "";
     for (auto &r : in->raw) r.store(0);
     for (int i = 0; i < 4; i++) in->play_sel[i] = g_play_default[i];
     for (int i = 0; i < XT_NUM_PARAMS; i++) in->raw[g_xt_params[i].idx].store((uint8_t)g_xt_params[i].def);
-    load_user_banks(in);
-    in->th = std::thread(emu_main, in);
-    return in;
+    load_user_banks(in.get());
+    in->th = std::thread(emu_main, in.get());
+    return in.release();
 }
 
 void eng_destroy(void *p) {
@@ -634,11 +660,11 @@ void eng_destroy(void *p) {
     delete in;
 }
 
-void select_sound(Inst *in, int bank, int prog);
+void select_sound(Inst *in, int bank, int prog, bool follow_bank_page = false);
 
 void eng_midi(void *p, const uint8_t *msg, int len) {
     Inst *in = (Inst *)p;
-    if (!in || len < 1 || len > 3 || msg[0] < 0x80) return;
+    if (!in || !msg || len < 1 || len > 3 || msg[0] < 0x80) return;
     if (msg[0] >= 0xf0) {
         using namespace synthLib;
         const bool songPosition = msg[0] == M_SONGPOSITION && len == 3;
@@ -647,12 +673,16 @@ void eng_midi(void *p, const uint8_t *msg, int len) {
         if (!songPosition && !realtime) return;
     }
     const uint8_t st = msg[0] & 0xf0;
-    if (st == 0xc0 && len >= 2) {                         // program change: a sound of the current bank
-        if (msg[1] < bank_count(in, in->bank.load())) select_sound(in, in->bank.load(), msg[1]);
+    if (st == 0xc0 && len >= 2) {
+        const int bank = in->next_midi_bank >= 0 ? in->next_midi_bank : in->bank.load();
+        if (msg[1] < bank_count(in, bank)) {
+            in->next_midi_bank = -1;
+            select_sound(in, bank, msg[1], true);
+        }
         return;
     }
-    if (st == 0xb0 && len >= 3 && msg[1] == 0) {          // bank select MSB: bank A / B, takes effect with the next program change
-        if (msg[2] < nbanks(in)) in->bank = msg[2];
+    if (st == 0xb0 && len >= 3 && msg[1] == 0) {          // bank select MSB: ROM and user banks
+        if (msg[2] < nbanks(in)) in->next_midi_bank = msg[2];
         return;
     }
     if (st == 0xb0 && len >= 3 && msg[1] == 32) return;
@@ -677,11 +707,13 @@ int slot_key(const char *key, const char *prefix, int max, bool *on) {
 
 int pages(int count) { return std::max(1, (count + kPatchSlots - 1) / kPatchSlots); }
 
-void select_sound(Inst *in, int bank, int prog) {
+void select_sound(Inst *in, int bank, int prog, bool follow_bank_page) {
     bank = std::max(0, std::min(nbanks(in) - 1, bank));
     prog = std::max(0, std::min(bank_count(in, bank) - 1, prog));
     in->bank = bank;
     in->preset = prog;
+    in->page = prog / kPatchSlots;
+    if (follow_bank_page) in->bpage = bank / kBankTiles;
     Cmd c;
     if (bank < kBanks) {                    // a ROM sound: the XT sends it, the emulator thread puts it in the edit buffer
         c.type = C_PRESET;
@@ -705,6 +737,7 @@ void restore_state(Inst *in, const char *s) {
     in->bank = std::max(0, std::min(nbanks(in) - 1, num("\"bank\":", 0)));
     in->preset = std::max(0, std::min(bank_count(in, in->bank) - 1, num("\"preset\":", 0)));
     in->page = in->preset / kPatchSlots;
+    in->bpage = in->bank / kBankTiles;
     in->gain = std::max(10, std::min(400, num("\"gain\":", 250)));
     in->clock = std::max(10, std::min(100, num("\"clock\":", 100)));
     for (int i = 0; i < 4; i++) {
@@ -736,7 +769,7 @@ void eng_set(void *p, const char *key, const char *val) {
     // bank tiles: tile n of the bank page (ROM A, ROM B, then the user banks); a new bank starts on its first sound
     if ((n = slot_key(key, "bank_slot_", kBankTiles, &on)) && !on) {
         const int b = in->bpage * kBankTiles + n - 1;
-        if (atoi(val) && b < nbanks(in)) { select_sound(in, b, b == in->bank ? in->preset.load() : 0); in->page = in->preset / kPatchSlots; }
+        if (atoi(val) && b < nbanks(in)) select_sound(in, b, b == in->bank ? in->preset.load() : 0);
         return;
     }
     if ((n = slot_key(key, "patch_slot_", kPatchSlots, &on)) && !on) {
@@ -747,10 +780,10 @@ void eng_set(void *p, const char *key, const char *val) {
     if (!strcmp(key, "patch_page_next")) { if (atoi(val) && in->page + 1 < pages(bank_count(in, in->bank))) { in->page++; in->bump(); } return; }
     if (!strcmp(key, "bank_page_prev")) { if (atoi(val) && in->bpage > 0) { in->bpage--; in->bump(); } return; }
     if (!strcmp(key, "bank_page_next")) { if (atoi(val) && (in->bpage + 1) * kBankTiles < nbanks(in)) { in->bpage++; in->bump(); } return; }
-    if (!strcmp(key, "preset")) { select_sound(in, in->bank, atoi(val)); in->page = in->preset / kPatchSlots; return; }
+    if (!strcmp(key, "preset")) { select_sound(in, in->bank, atoi(val)); return; }
     if (!strcmp(key, "bank_index")) {
         const int b = std::max(0, std::min(nbanks(in) - 1, atoi(val)));
-        if (b != in->bank) { select_sound(in, b, std::min(in->preset.load(), bank_count(in, b) - 1)); in->page = in->preset / kPatchSlots; in->bpage = b / kBankTiles; }
+        if (b != in->bank) select_sound(in, b, in->preset.load(), true);
         return;
     }
     // the stepper arrows send these verbs (momentary, 1 on press); step with wrap-around
@@ -758,16 +791,13 @@ void eng_set(void *p, const char *key, const char *val) {
         if (atoi(val)) {
             const int cnt = bank_count(in, in->bank), d = !strcmp(key, "preset_next") ? 1 : cnt - 1;
             select_sound(in, in->bank, (in->preset + d) % cnt);
-            in->page = in->preset / kPatchSlots;
         }
         return;
     }
     if (!strcmp(key, "bank_next") || !strcmp(key, "bank_prev")) {
         if (atoi(val)) {
             const int nb = nbanks(in), b = (in->bank + (!strcmp(key, "bank_next") ? 1 : nb - 1)) % nb;
-            select_sound(in, b, std::min(in->preset.load(), bank_count(in, b) - 1));
-            in->page = in->preset / kPatchSlots;
-            in->bpage = b / kBankTiles;
+            select_sound(in, b, in->preset.load(), true);
         }
         return;
     }
@@ -786,9 +816,7 @@ void eng_set(void *p, const char *key, const char *val) {
                 x ^= x << 13; x ^= x >> 17; x ^= x << 5;
                 seed.store(x);
                 const int r = pick[x % pick.size()];
-                select_sound(in, r / kMaxPerBank, r % kMaxPerBank);
-                in->page = in->preset / kPatchSlots;
-                in->bpage = in->bank / kBankTiles;
+                select_sound(in, r / kMaxPerBank, r % kMaxPerBank, true);
             }
         }
         return;
@@ -879,18 +907,24 @@ int eng_get(void *p, const char *key, char *buf, int n) {
     if (!strcmp(key, "display_rev")) return put(buf, n, "%u", in->rev.load());
     if (!strcmp(key, "state")) {
         std::lock_guard<std::mutex> l(in->sm);
-        int off = put(buf, n, "{\"state_version\":1,\"bank\":%d,\"preset\":%d,\"gain\":%d,\"clock\":%d,\"p1\":%d,\"p2\":%d,\"p3\":%d,\"p4\":%d", in->bank.load(), in->preset.load(),
-                      in->gain.load(), in->clock.load(), in->play_sel[0].load(), in->play_sel[1].load(), in->play_sel[2].load(), in->play_sel[3].load());
-        if (in->ready && in->cur.size() == (size_t)kDumpLen && off + 540 < n) {
+        int off = snprintf(buf, n, "{\"state_version\":1,\"bank\":%d,\"preset\":%d,\"gain\":%d,\"clock\":%d,\"p1\":%d,\"p2\":%d,\"p3\":%d,\"p4\":%d", in->bank.load(), in->preset.load(),
+                           in->gain.load(), in->clock.load(), in->play_sel[0].load(), in->play_sel[1].load(), in->play_sel[2].load(), in->play_sel[3].load());
+        if (off < 0 || off > n - 2) return -1;
+        constexpr char singlePrefix[] = ",\"single\":\"";
+        constexpr int prefixLength = sizeof singlePrefix - 1;
+        constexpr int singleSpace = prefixLength + 2 * kDumpLen + 3;   // closing quote, brace and NUL
+        if (in->ready && in->cur.size() == (size_t)kDumpLen && n - off >= singleSpace) {
             Dump d = in->cur;
             for (int i = 0; i < XT_NUM_PARAMS; i++) d[kParamOff + g_xt_params[i].idx] = in->raw[g_xt_params[i].idx].load();
             d[d.size() - 2] = checksum(d);
-            off += put(buf + off, n - off, ",\"single\":\"");
+            memcpy(buf + off, singlePrefix, prefixLength);
+            off += prefixLength;
             static const char hx[] = "0123456789abcdef";
             for (uint8_t b : d) { buf[off++] = hx[b >> 4]; buf[off++] = hx[b & 15]; }
-            buf[off] = 0;
+            buf[off++] = '"';
         }
-        off += put(buf + off, n - off, "}");
+        buf[off++] = '}';
+        buf[off] = 0;
         return off;
     }
     auto it = xt_index().find(key);
