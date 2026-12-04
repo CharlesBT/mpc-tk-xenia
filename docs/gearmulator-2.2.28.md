@@ -81,7 +81,7 @@ The [December 3 follow-up](cpu-benchmark.md#follow-up-on-mpc-one-gen-2) records 
 | Case | Procedure |
 | --- | --- |
 | PERF-01 / PERF-02 | The selected affinity change passed the two-instance playback criterion with the reference project loaded and in the MPC application copy. The harness measured higher aggregate CPU time and lower contention on core 4. [Final CPU campaign](cpu-benchmark.md#move-only-the-mcu-sharing-the-first-dsp-core) |
-| AUD-05 | Qualify the uninstrumented package and cover accelerated rendering at 48 kHz where supported, automation during the render and interrupted takes. |
+| AUD-05 | The uninstrumented 1.1.1 SDK package passed on the internal 44.1 kHz audio device, including automation, cancellation and replay after reopening. [Final Arranger acceptance](#xenia-111-arranger-acceptance-on-mpc-one-gen-2) |
 
 ### Xenia 1.1.1 release candidate
 
@@ -94,9 +94,23 @@ The December 4 preparation used the vendored MPC Plugin SDK 1.1 and the Windows 
 | Full native test suite with XT ROM | Blocked locally | `release.sh 1.1.1` stopped in the host test because the workstation lacked the XT ROM and legacy project chunk. The SDK package step reused the ARM64 cross-build and the standard catalog script built both ZIPs. |
 | BLD-02 | Pass for ARM64 | The staged package and extracted SDK ZIP each had zero SDK validation errors and 508 known Q-Link warnings. The ELF exports `VSTPluginMain`, needs `libc.so.6` and `libm.so.6`, and retains its finalization section. |
 | BLD-03 | Pass for SDK and OpenMPC | CRC, SHA-256, plugin identity, XML versions, binary, skin files and licenses matched the intended contents. ROM and bank directories contain only placeholders. The OpenMPC catalog validator reported zero warnings. |
-| AUD-05 in the MPC application | Not run on the 1.1.1 package | The two prepared project copies use four notes over eight seconds at 120 BPM. One copy adds the recorded cutoff automation. The device run will measure the WAV and clip, then check replay after reopening, an interrupted render and return to live playback. |
+| AUD-05 in the MPC application | Pass at 44.1 kHz | The exact SDK package passed a plain render, a render with recorded cutoff automation, an interrupted take, live playback after cancellation, and playback of both rendered tracks after reopening. [Device results](#xenia-111-arranger-acceptance-on-mpc-one-gen-2) |
 
 | Archive | SHA-256 |
 |---|---|
 | `Xenia-1.1.1-mpc-sdk.zip` | `97d2a4164a944f9a075cc16b20799d6c4f0cee491bffc1beb1fee5d46cd1cde2` |
 | `Xenia-1.1.1-mpc-aarch64.zip` | `41e9a08d7d4f33f8ce1305c43038703bee6be4bcb94a2d08a205f181311216b7` |
+
+### Xenia 1.1.1 Arranger acceptance on MPC One Gen 2
+
+On December 4 the MPC ran OS 3.10.1.12 with its internal 44.1 kHz audio device and 128-frame blocks. ACVS mapped `xenia-arm64.so` from the exact 1.1.1 SDK ZIP built at `102a073`, with ELF SHA-256 `3a2b6bf615df20943a99fb96e35f3ed43906bba2b7eedc6a6f46db6c2105736b`. The Arranger rendered Plugin 001 using Selected Clip, Arrangement and a zero-second extra tail. Both four-bar copies use B034 WarmPad, four notes and 120 BPM.
+
+| Case | Result | Observation |
+|---|---|---|
+| Plain Arranger bounce | Pass | Stereo PCM, 24-bit, 352,800 frames at 44.1 kHz. Attacks followed the scheduled notes by 8.07, 7.91, 7.82 and 7.87 ms. The longest dip below −90 dBFS in the four held-note windows was 0.02 ms. |
+| Interrupt and return to live | Pass | Cancel was sent 2.1 seconds into the automated copy's first render. The Arranger returned with the original instrument tracks, and Plugin 001 then showed stereo signal at −42.33 dB in live playback. Its dropout counter was zero after playback. The complete retry created the audio track. |
+| Arranger bounce with automation | Pass | Stereo PCM, 24-bit, 352,800 frames at 44.1 kHz. The project retained 17 recorded cutoff events. The last note's RMS was 0.2459380 with the filter open, compared with 0.0003900 on the second note with the filter closed. The longest held-note dip was 0.02 ms and the WAV peak was 0.7211359 full scale. |
+| Clip placement and replay | Pass on both copies | Each rendered clip starts at tick zero with source frames 0–352,799 and Warp enabled. After saving and reopening, each bounced track played in solo with the source tracks silent at the mixer. Captured meter readings were −34.01 dB for the plain render and −4.13 dB for the automated render. |
+| Arranger bounce at 48 kHz | N/A on the tested audio device | The advanced Audio Device screen shows a fixed 44,100 Hz for Internal audio. The temporary Advanced Audio Settings toggle was restored to its initial setting. |
+
+The plain and automated WAV hashes are `d1896b9be08b6b4a0785bc7b03b451669291af44fa7d2eb430da4d01ad7a0b3a` and `0fcb185c91e6ef50af768ae5eb325b25977a32fae9a73e5dc77a861c8a0fcc68`. Measurements, the loaded-module proof, and screenshots are in `build/release-1.1.1/`. After the run, ACVS restarted and the restored installation's full file-tree fingerprint matched the original `21b47a9cfef86c1d9d97d782b460ca5b31fc5eef4244145cf894b9104decddc7`. The original module SHA-256 was `d84b7d255a6c0a07e432e672dd8149cb2df87cf9a03ce5e73a854e21eef15796` before and after the campaign.
