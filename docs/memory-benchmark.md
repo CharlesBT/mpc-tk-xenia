@@ -1,83 +1,112 @@
-# RAM de Xenia sur MPC
+# Xenia RAM usage on MPC
 
-Campagne du 1er décembre 2026. Xenia cible les MPC Gen 2 en AArch64 (`file64`), avec le SDK 1.1 révision `c2a720c`. La référence de code est `4b527f7`. Les binaires A/B sont des builds Release avec Zig, Cortex-A55 et une cible glibc 2.36.
+Testing took place on December 1, 2026. Xenia targets AArch64 Gen 2 MPCs (`file64`) with SDK 1.1 at revision `c2a720c`. The source baseline is `4b527f7`. The A/B binaries are Release builds compiled with Zig for Cortex-A55 and glibc 2.36.
 
-| Mesure locale | Référence | Candidat |
+| Local measurement | Baseline | Candidate |
 |---|---:|---:|
-| Tampon de secours DSP alloué en permanence avec MMU fonctionnelle | 33 Mio par instance | 0 |
-| Cache d’opcodes de l’interpréteur sur le chemin JIT ARM64 | 6 Mio par instance | 0 tant que l’interpréteur reste inutilisé |
-| Réservation initiale de pointeurs du pool de blocs JIT | 512 Kio par instance | Croissance à la demande |
-| PNG référencés dans le skin | 1 570 | 796 |
-| Surfaces RGBA des PNG référencés, une copie par fichier | 192,1 Mio | 157,5 Mio |
+| DSP fallback buffer permanently allocated with a working MMU | 33 MiB per instance | 0 |
+| Interpreter opcode cache on the ARM64 JIT path | 6 MiB per instance | 0 while the interpreter is unused |
+| Initial pointer reservation for the JIT block pool | 512 KiB per instance | Grows on demand |
+| PNGs referenced by the skin | 1,570 | 796 |
+| RGBA surfaces for referenced PNGs, one copy per file | 192.1 MiB | 157.5 MiB |
 
-Les trois premières lignes décrivent des tailles d’allocation. Le tampon de secours reste disponible en cas d’échec MMU. La fenêtre DSP virtuelle de 192 Mio modélise les trois espaces X, Y et P. Elle est réservée sans droits d’accès avant le mapping et libérée en entier. Les vues de débordement aliasent un bloc physique de 4 Mio qui peut rester absent de la RAM avant le premier accès. Le coût graphique de 34,7 Mio évités est un calcul à quatre octets par pixel. Le PSS, les pages verrouillées et le cache réel de l’hôte restent à mesurer.
+The first three rows describe allocation sizes. The fallback buffer remains available if MMU setup fails. The 192 MiB virtual DSP window models the three X, Y and P spaces. The engine reserves it with no access permissions before mapping and releases it in full. The overflow views alias a 4 MiB physical block that may stay out of RAM until first access. The estimated 34.7 MiB graphics saving assumes four bytes per pixel. PSS, locked pages and the actual host cache still need measurement.
 
-### Artefacts et contrôles
+### Artifacts and checks
 
-| SHA-256 | Référence | Candidat |
+| SHA-256 | Baseline | Candidate |
 |---|---|---|
-| ELF ARM64 | `87c704164aaf9c89ecff60dd716d9d6802664996b7ad1a70641699bdeb57f9a0` | `e739282bc23c78f2bdee9a514e957ff33bcce80e145767cfbe84a35fec2fd6a8` |
+| ARM64 ELF | `87c704164aaf9c89ecff60dd716d9d6802664996b7ad1a70641699bdeb57f9a0` | `e739282bc23c78f2bdee9a514e957ff33bcce80e145767cfbe84a35fec2fd6a8` |
 | TUI.json | `933d339db9b345edf29ecd9765cd47c2ed36d8591313677708fd06b536a0bef2` | `0415c278179341bff40a2e8a7df93e8008811893a525ca09e382853bb9ca76e6` |
 
-Les deux TUI sont identiques après résolution des références PNG vers le SHA-256 de leur contenu. La comparaison préserve les clés JSON répétées. Les fichiers Q-Links sont identiques octet pour octet. Le module ELF64 AArch64 exporte `VSTPluginMain` et déclare `libc.so.6` et `libm.so.6`.
+Both TUI files match after replacing PNG references with the SHA-256 hash of each file's contents. The comparison preserves duplicate JSON keys. The Q-Link files are byte-for-byte identical. The ELF64 AArch64 module exports `VSTPluginMain` and declares dependencies on `libc.so.6` and `libm.so.6`.
 
-| Contrôle | Résultat |
+| Check | Result |
 |---|---|
-| BLD-02 · Release ARM64 | Réussi. La référence et le candidat obtiennent chacun zéro erreur et les mêmes 508 avertissements au validateur SDK. |
-| LIF-01/LIF-02 · sonde Linux | Exécutable ARM64 compilé. Exécution bloquée sur le poste Windows sans distribution WSL. |
-| AUD-01/AUD-03 · moteur avec ROM | Exécutable ARM64 compilé. Test bloqué par l’absence de ROM XT locale et d’un environnement d’exécution ARM64 accessible. |
-| LIF-01/LIF-02 · cache et RAM dans MPC | Bloqué. La tentative de connexion SSH à la Live III documentée a expiré. Aucun relevé matériel pour le candidat. |
+| BLD-02 · ARM64 Release | Passed. The SDK validator reported zero errors and the same 508 warnings for the baseline and candidate. |
+| LIF-01/LIF-02 · Linux probe | The ARM64 executable built successfully. Running it was blocked on the Windows workstation, which had no WSL distribution. |
+| AUD-01/AUD-03 · engine with ROM | The ARM64 executable built successfully. Testing was blocked by the lack of a local XT ROM and accessible ARM64 runtime. |
+| LIF-01/LIF-02 · cache and RAM in MPC | Blocked. The SSH connection attempt to the documented Live III timed out. No hardware measurements were collected for the candidate. |
 
-### Exécution Linux et MPC
+### Running checks on Linux and MPC
 
-Le test `xenia_dsp_memory_test` s’exécute sous Linux sans ROM. Il couvre un échec de création du backing store, un montage partiel, le repli sans MMU, trois cycles de quatre DSP, les alias X/Y/P, les pages de débordement et l’invalidation d’une instruction en JIT puis dans l’interpréteur.
+The `xenia_dsp_memory_test` runs on Linux without a ROM. It covers backing store creation failure, partial mapping, fallback without MMU, three cycles of four DSPs, X/Y/P aliases, overflow pages and instruction invalidation in the JIT followed by the interpreter.
 
 ```sh
 cmake --build <build-linux> --target xenia_dsp_memory_test
 <build-linux>/xenia_dsp_memory_test
 ```
 
-Le banc matériel commence sur la Live III avec la version de firmware réellement installée, puis sur une MPC Gen 2 de 4 Go si disponible. Utiliser le même support, la même ROM, les mêmes banques et le même projet pour chaque comparaison. Relever la fréquence, la taille de bloc et les empreintes des fichiers réellement chargés.
+Start hardware testing on the Live III with the firmware actually installed, then use a 4 GB Gen 2 MPC if available. Use the same storage, ROM, banks and project for each comparison. Record the sample rate, block size and hashes of the files actually loaded.
 
-1. Utiliser le skin de référence et comparer les deux binaires. À froid, relever l’état vide, le pic du premier chargement, l’état stabilisé en lecture et les mêmes étapes avec 2 et 4 instances. Monter à 8 si la charge le permet. Revenir à zéro instance et mesurer immédiatement, puis après 60 secondes. Refaire trois cycles à chaud et ouvrir un projet à plusieurs instances.
-2. Conserver le même binaire pour comparer les skins. Relever le cache avant ouverture, sur PLAY, après visite de tous les onglets et menus, puis après fermeture. Vérifier les touches, Q-Links, listes et le changement de thème.
-3. Enregistrer `MemAvailable`, `Shmem` et `Mlocked` dans `/proc/meminfo`, puis RSS, PSS, Locked et hugetlb dans `/proc/<pid>/smaps_rollup`. Relever la taille de `/var/volatile/tmp/filmstrips` si présent, les mappings DSP et du plugin, les threads et les descripteurs. Utiliser un instrument témoin si la rétention persiste après le déchargement du plugin.
-4. Tester la lecture, les accords, changements de sons et automatisations, la recharge d’un projet, puis le retrait d’une instance pendant que l’autre joue. Répéter pendant le démarrage et le changement de son. Tester le rendu sur piste audio si le workflow du projet le prévoit.
+1. Use the baseline skin and compare both binaries. Starting cold, record the empty state, first-load peak and steady state during playback. Repeat with 2 and 4 instances, then with 8 if the load allows. Return to zero instances and measure immediately and again after 60 seconds. Repeat three warm cycles and open a project with multiple instances.
+2. Keep the binary fixed when comparing skins. Record the cache before opening the UI, on PLAY, after visiting every tab and menu, and after closing it. Check buttons, Q-Links, lists and theme switching.
+3. Record `MemAvailable`, `Shmem` and `Mlocked` in `/proc/meminfo`, then RSS, PSS, Locked and hugetlb in `/proc/<pid>/smaps_rollup`. Record the size of `/var/volatile/tmp/filmstrips` if present, plus DSP and plugin mappings, threads and file descriptors. Use a control instrument if memory is still retained after unloading the plugin.
+4. Test playback, chords, sound changes and automation, reload a project and remove one instance while another plays. Repeat during startup and sound changes. Test bouncing to an audio track if the project workflow calls for it.
 
-Critères A/B à confirmer sur la machine. Le pic et le coût marginal doivent baisser au-delà de la variation des répétitions. Les ressources DSP doivent disparaître après la dernière suppression. La mémoire disponible doit rester au-dessus du minimum observé avec la référence pour la même charge. Le temps de démarrage et les décrochages doivent rester dans la plage mesurée sur la référence pour le même projet.
+Verify the A/B criteria on hardware. Peak usage and per-instance overhead should decrease by more than the run-to-run variation. DSP resources should be released after removing the last instance. Available memory should stay above the minimum observed with the baseline under the same load. Startup time and dropouts should stay within the range measured on the baseline with the same project.
 
-### Réduction des surfaces graphiques
+### Reducing graphics surface memory
 
-La référence de cette comparaison est le skin déjà dédupliqué (796 PNG). Les paquets de contrôle utilisent tous le même ELF ARM64 candidat, SHA-256 `e739282bc23c78f2bdee9a514e957ff33bcce80e145767cfbe84a35fec2fd6a8`.
+The baseline for this comparison is the deduplicated skin (796 PNGs). All comparison packages use the same candidate ARM64 ELF, SHA-256 `e739282bc23c78f2bdee9a514e957ff33bcce80e145767cfbe84a35fec2fd6a8`.
 
-| Surfaces RGBA uniques | Référence dédupliquée | Molette rotative | Molette à 24 images |
+| Unique RGBA surfaces | Deduplicated baseline | Rotating knob | 24-frame knob |
 |---|---:|---:|---:|
-| Fonds des onglets | 61,33 Mio | 35,69 Mio | 35,69 Mio |
-| Gros bouton de PLAY | 28,13 Mio | 0,66 Mio | 10,55 Mio |
-| Autres potentiomètres | 14,33 Mio | 4,68 Mio | 4,68 Mio |
-| Menus de sélection | 43,00 Mio | 0,29 Mio | 0,29 Mio |
-| Autres images | 10,69 Mio | 10,69 Mio | 10,69 Mio |
-| **Total** | **157,47 Mio** | **52,01 Mio** | **61,90 Mio** |
-| PNG référencés | 796 | 461 | 460 |
+| Tab backgrounds | 61.33 MiB | 35.69 MiB | 35.69 MiB |
+| Large PLAY knob | 28.13 MiB | 0.66 MiB | 10.55 MiB |
+| Other knobs | 14.33 MiB | 4.68 MiB | 4.68 MiB |
+| Selection menus | 43.00 MiB | 0.29 MiB | 0.29 MiB |
+| Other images | 10.69 MiB | 10.69 MiB | 10.69 MiB |
+| **Total** | **157.47 MiB** | **52.01 MiB** | **61.90 MiB** |
+| Referenced PNGs | 796 | 461 | 460 |
 
-Dans ces deux variantes expérimentales, le gros bouton utilisait `RotatingImage` ou 24 images et les autres potentiomètres utilisaient 33 images. Les onglets réutilisent un châssis par thème et superposent des découpes de l'art original. PLAY conserve son fond spécifique. Les menus réutilisent les images de bordure par dimension, dessinent les aplats nativement et placent les libellés sous les boutons. Un trait sombre et un point marquent l'option active.
+In the two experimental variants, the large knob used `RotatingImage` or 24 frames, and the other knobs used 33 frames. Tabs reuse one chassis per theme and overlay cutouts from the original artwork. PLAY keeps its own background. Menus reuse border images by size, draw solid fills natively and place labels below the buttons. A dark line and dot mark the active option.
 
-**BLD-02 et UI-01, contrôles locaux réussis.** Le validateur SDK 1.1 révision `c2a720c` donne zéro erreur et les mêmes 508 avertissements de géométrie Q-Link sur les deux variantes et sur la référence. Les 28 fonds d'onglets recomposés, sous-onglets et deux thèmes compris, correspondent pixel pour pixel à la référence. Les fichiers Q-Links sont identiques octet pour octet. Les 636 boutons de sélection conservent leurs identifiants, affectations et rectangles tactiles. Les PNG référencés se décodent et les deux archives ont été relues intégralement.
+**BLD-02 and UI-01 passed locally.** The SDK 1.1 validator at revision `c2a720c` reports zero errors and the same 508 Q-Link geometry warnings for both variants and the baseline. All 28 recomposed tab backgrounds, including subtabs and both themes, match the baseline pixel for pixel. The Q-Link files are byte-for-byte identical. All 636 selection buttons retain their IDs, mappings and touch rectangles. The referenced PNGs decode successfully and both archives were read in full.
 
-| Empreinte SHA-256 du TUI.json | Valeur |
+| TUI.json SHA-256 | Value |
 |---|---|
-| Référence dédupliquée | `0415c278179341bff40a2e8a7df93e8008811893a525ca09e382853bb9ca76e6` |
-| Molette rotative | `2550a7b60253328ea7448739002a35d4af14680a812fa5c2d374fac8fb12522c` |
-| Molette à 24 images | `88883c217b26a07084c7c1f57d64d589c378eed7119a2bed4f31a09e4d0dd316` |
+| Deduplicated baseline | `0415c278179341bff40a2e8a7df93e8008811893a525ca09e382853bb9ca76e6` |
+| Rotating knob | `2550a7b60253328ea7448739002a35d4af14680a812fa5c2d374fac8fb12522c` |
+| 24-frame knob | `88883c217b26a07084c7c1f57d64d589c378eed7119a2bed4f31a09e4d0dd316` |
 
-**UI-02, PAR-02 et mémoire sur MPC, en attente.** La MPC One Gen 2 répond en SSH. Les trois skins sont disponibles dans des paquets locaux de bêta isolée (`XenG`), avec le même ELF ARM64, SHA-256 `ea82a7677a64ea50bbaefcb51d12aae2dc6fd6cde7fe42aa28ef634ce3ca50fa`. La recette attend l'autorisation d'installer cette bêta et de relancer l'application.
+These initial three skins were packaged for an isolated beta (`XenG`) with the same ARM64 ELF, SHA-256 `ea82a7677a64ea50bbaefcb51d12aae2dc6fd6cde7fe42aa28ef634ce3ca50fa`. The [December 4 application comparison](#december-4-graphics-comparison-in-the-mpc-application) used the deduplicated reference and the later candidate with original animations.
 
-Les calculs supposent une copie RGBA par PNG unique. Relever les compteurs d'hôte et le cache avec le même projet, le même ELF et le même thème. Mesurer à froid avant le chargement, à l'ouverture de PLAY, après visite des onglets et menus, puis après fermeture. Vérifier la course du repère, le toucher au centre et aux bords des options, la fermeture des menus, les deux thèmes et les Q-Links physiques.
+Calculations assume one RGBA copy per unique PNG. Record host counters and cache usage with the same project, ELF and theme. Measure cold before loading, when opening PLAY, after visiting the tabs and menus, and after closing the UI. Check pointer travel, touch at the centers and edges of options, menu dismissal, both themes and the physical Q-Links.
 
-### Skin optimisé avec animations d’origine
+### Optimized skin with original animations
 
-Le générateur produit le skin optimisé avec les sept bandes d’animation d’origine, soit 101 images pour les potentiomètres et 64 pour la molette PLAY. Le châssis partagé et les menus optimisés sont ceux de la variante à 24 images. Les 460 PNG référencés totalisent **89,12 Mio de surfaces RGBA** contre 157,47 Mio pour la référence dédupliquée, soit **68,35 Mio de moins**.
+The generator produces the optimized skin with the seven original filmstrips, with 101 frames for the knobs and 64 for the PLAY knob. The shared chassis and optimized menus come from the 24-frame variant. The 460 referenced PNGs account for **89.12 MiB of RGBA surfaces**, down from 157.47 MiB for the deduplicated baseline, a saving of **68.35 MiB**.
 
-**BLD-02 et UI-01, contrôles locaux réussis.** Les sept bandes d’animation et les 28 fonds recomposés sont identiques pixel pour pixel à la référence. Les définitions des 50 menus sont identiques à celles du skin optimisé précédent. Les Q-Links sont identiques octet pour octet. Le validateur SDK 1.1 renvoie zéro erreur et les 508 avertissements existants. L’archive a été relue intégralement.
+**BLD-02 and UI-01 passed locally.** The seven filmstrips and 28 recomposed backgrounds match the baseline pixel for pixel. All 50 menu definitions match those of the previous optimized skin. The Q-Link files are byte-for-byte identical. The SDK 1.1 validator reports zero errors and the 508 existing warnings. The archive was read in full.
 
-Le paquet reprend le binaire ARM64 de la campagne CPU (`436c5106d6dbfb2feda40ab8e2fec006d0715cbd2713cdb01648e275ae60b8c5`). Son `TUI.json` a pour SHA-256 `7a5c08fce7df19e9c3b1ae85129e7024a74821827342654d012fe5e43112ef0d`. La recette de ce paquet dans l’application MPC reste à effectuer.
+The local package uses the ARM64 binary from the earlier CPU tests (`436c5106d6dbfb2feda40ab8e2fec006d0715cbd2713cdb01648e275ae60b8c5`). Its `TUI.json` SHA-256 is `7a5c08fce7df19e9c3b1ae85129e7024a74821827342654d012fe5e43112ef0d`. The same skin was used with the December 4 beta.
+
+## Gearmulator 2.2.28 ring A/B on MPC One Gen 2
+
+On December 4, 2026, the standalone VST harness compared the `5449791` module with 32,768-frame ESSI rings (SHA-256 `f8a690ca1ec8f117729d7b200489d5eb1f7cf1dbdc527897586a69f6ecd4a79e`) against the memory-only candidate with 4,096-frame rings (SHA-256 `546869f89cfef9aa96e045646f5279ae99e39f3e26b83212d776a552901eb20f`). Both builds used Gearmulator 2.2.28, XT ROM 2.33, firmware 3.10.1.12, 128-frame callbacks, a two-second warm-up and two runs per build in ABBA order. No skin was loaded. The reported peak RSS is the process high-water mark through the measured interval, including startup.
+
+| Workload | Running PSS, reference → compact | Peak RSS, reference → compact | PSS after module unload, reference → compact |
+|---|---:|---:|---:|
+| 1 held, 44.1 kHz, 6 s | 132.10 → 61.66 MiB | 208.20–208.31 → 137.72–137.83 MiB | 3.20–3.21 → 3.20 MiB |
+| 2 held, 48 kHz, 8 s | 259.72–259.73 → 118.85 MiB | 410.80–411.02 → 269.91–270.05 MiB | 8.91–9.41 → 9.15–9.41 MiB |
+| 4 paused, 48 kHz, 5 s | 513.94–514.84 → 232.17–233.10 MiB | 813.10–816.24 → 531.43–534.42 MiB | 20.91–21.65 → 21.12–21.17 MiB |
+
+Mean PSS fell by 70.45 MiB with one instance, 140.87 MiB with two and 281.76 MiB with four. Locked pages returned to zero after each unload. Time to readiness with four paused instances was 3.87–4.05 s with the reference and 2.18–3.18 s with compact rings. The one-instance trials had zero new dropouts. The two-instance trials, which used the old affinity policy on both sides, had 770–830 new dropouts with the reference and 795–856 with the candidate. No measured callback exceeded its block period. Full traces are in `build/perf-2.2.28/dec04-ram.log`.
+
+A follow-up with two paused instances at 48 kHz measured 9,021 KiB PSS immediately after unloading the reference and 9,533 KiB after unloading the compact build. The readings were identical 60 seconds later. Locked pages returned to zero in both runs. These are standalone harness measurements. The trace is in `build/perf-2.2.28/dec04-post.log`.
+
+## December 4 graphics comparison in the MPC application
+
+The One Gen 2 ran MPC OS 3.10.1.12 with two instances in the same project copy. Both skins used the same isolated `XenG` ELF, SHA-256 `6fc6f7e4308d6b956953a357484f6f4644fc12e75f092decfd947792cffee6b8`. The reference TUI was `0415c278179341bff40a2e8a7df93e8008811893a525ca09e382853bb9ca76e6`. The candidate with original animation filmstrips was `7a5c08fce7df19e9c3b1ae85129e7024a74821827342654d012fe5e43112ef0d`.
+
+| MPC checkpoint | Reference PSS | Candidate PSS | Reference cache | Candidate cache |
+|---|---:|---:|---:|---:|
+| At project selection after restart | 376,085 KiB | 376,085 KiB | 1,543,072 KiB | 1,884,664 KiB |
+| Project loaded | 482,704 KiB | 528,028 KiB | 1,674,260 KiB | 1,973,908 KiB |
+| After the skin exercise | 486,852 KiB | 529,820 KiB | 1,674,260 KiB | 1,973,908 KiB |
+| Skin closed | 484,496 KiB | 529,820 KiB | 1,674,260 KiB | 1,973,908 KiB |
+
+The filmstrip cache grew by 128.11 MiB during the reference pass and 87.15 MiB in the candidate pass. The cache persisted across application restarts and the passes started with different cache contents. The observed difference of 40.96 MiB describes the additions in these two passes. The candidate's application PSS was about 42 MiB higher after the exercise.
+
+**UI-02 visual parity failed.** The captured PLAY page before and after the cutoff drag, the FILTER page and Shadow PLAY matched pixel for pixel in the tested regions after masking the live DSP counter. The effects menu differed at 17,124 of 171,765 pixels (9.97%) in both themes. The selected Off entry changed from inverse fill to an outline and dot, and differences extended to the menu perimeter. A drag reached cutoff 0, the effects menu opened and the centre and edge taps closed it in both builds. Physical Q-Link input had already been verified with the CPU Beta. The graphics comparison checked the visible Q-Link highlight. The full-animation candidate was rejected on visual parity. The reduced-frame and rotating prototypes were left staged for experiments. Paired captures and counters are in `build/perf-2.2.28/graphics-*` and `build/perf-2.2.28/mpc-graphics-*`.

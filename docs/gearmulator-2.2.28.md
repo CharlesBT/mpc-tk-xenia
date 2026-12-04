@@ -1,37 +1,37 @@
-# Migration de Xenia vers Gearmulator 2.2.28
+# Xenia migration to Gearmulator 2.2.28
 
-La référence `42e3ffe` contient les optimisations de Xenia avec Gearmulator 2.2.20, dont la synchronisation au tempo de la MPC. Le commit `56fe3fe` actualise le moteur et reporte les adaptations MPC. La [provenance](../src/VENDORED.md) indique les révisions amont et les changements conservés.
+Baseline `42e3ffe` includes the Xenia optimizations for Gearmulator 2.2.20, including MPC tempo synchronization. Commit `56fe3fe` updates the engine and carries forward the MPC adaptations. The [vendoring notes](../src/VENDORED.md) list the upstream revisions and retained changes.
 
-Le banc utilise une MPC One Gen 2 sous MPC OS 3.10.1.12, la ROM XT 2.33 et des blocs de 128 trames. Les binaires AArch64 Release sont compilés avec Zig 0.17.1 pour Cortex-A55, glibc 2.36 et le MPC Plugin SDK 1.1 (`c2a720c`). L’édition de liens retire les symboles non nécessaires à l’exécution.
+The harness uses an MPC One Gen 2 running MPC OS 3.10.1.12 with the XT 2.33 ROM and 128-frame blocks. The AArch64 Release binaries are built with Zig 0.17.1 for Cortex-A55, glibc 2.36 and MPC Plugin SDK 1.1 (`c2a720c`). Linking strips symbols that are unnecessary at runtime.
 
-| Binaire | SHA-256 |
+| Binary | SHA-256 |
 | --- | --- |
-| Référence optimisée 2.2.20 | `bc414e3f6d06f927133c083cc03f4ef184b12a8b85bdebf2a9fe61ecba0b8ce6` |
-| Candidat 2.2.28 du banc A/B | `3a6818d37388d8c4b9624fe37a35a5753cbb85296d28c1b4c0d70d40bab43e16` |
-| Candidat 2.2.28 avec finalisation C++ à la fermeture du module | `f8a690ca1ec8f117729d7b200489d5eb1f7cf1dbdc527897586a69f6ecd4a79e` |
+| Optimized 2.2.20 baseline | `bc414e3f6d06f927133c083cc03f4ef184b12a8b85bdebf2a9fe61ecba0b8ce6` |
+| 2.2.28 candidate used for the A/B benchmark | `3a6818d37388d8c4b9624fe37a35a5753cbb85296d28c1b4c0d70d40bab43e16` |
+| 2.2.28 candidate with C++ finalization on module unload | `f8a690ca1ec8f117729d7b200489d5eb1f7cf1dbdc527897586a69f6ecd4a79e` |
 
-## Banc A/B sur la MPC
+## A/B benchmark on MPC
 
-Le CPU rapporte le temps de tous les threads du processus à un cœur. Le PSS est celui du banc VST autonome, sans skin chargé. La colonne « Décrochages » donne la somme des incréments des compteurs de chaque instance pendant la fenêtre mesurée, après deux secondes de chauffe.
+CPU usage expresses the combined CPU time of all process threads as a percentage of one core. PSS is measured in the standalone VST harness with no skin loaded. The Dropouts column sums the changes in each instance's dropout counter during the measurement window, after a two-second warmup.
 
-| Scénario | CPU référence → candidat | PSS référence → candidat | Décrochages référence → candidat |
+| Scenario | CPU baseline → candidate | PSS baseline → candidate | Dropouts baseline → candidate |
 | --- | ---: | ---: | ---: |
-| Pause, 2 instances à 44,1 kHz, deux prises de 5 s | 1,245–1,248 % → 1,313–1,315 % | 257,93–258,81 → 259,51–259,52 Mio | 0 → 0 |
-| Accord, 1 instance à 44,1 kHz, 5 s | 57,90 % → 65,63 % | 131,55 → 131,96 Mio | 1 → 0 |
-| Accord, 2 instances à 48 kHz, 5 s | 119,87 % → 123,27 % | 258,86 → 259,58 Mio | 53 → 7 |
-| Changements de preset, 2 instances à 44,1 kHz, 12 s | 92,12 % → 112,25 % | 258,96 → 259,64 Mio | 2 381 → 1 458 |
-| Pause, 4 instances à 48 kHz, 2 s | 2,447 % → 2,413 % | 512,46 → 513,76 Mio | 0 → 0 |
+| Paused, 2 instances at 44.1 kHz, two 5 s runs | 1.245–1.248% → 1.313–1.315% | 257.93–258.81 → 259.51–259.52 MiB | 0 → 0 |
+| Chord, 1 instance at 44.1 kHz, 5 s | 57.90% → 65.63% | 131.55 → 131.96 MiB | 1 → 0 |
+| Chord, 2 instances at 48 kHz, 5 s | 119.87% → 123.27% | 258.86 → 259.58 MiB | 53 → 7 |
+| Preset changes, 2 instances at 44.1 kHz, 12 s | 92.12% → 112.25% | 258.96 → 259.64 MiB | 2,381 → 1,458 |
+| Paused, 4 instances at 48 kHz, 2 s | 2.447% → 2.413% | 512.46 → 513.76 MiB | 0 → 0 |
 
-Les mesures en jeu varient entre les prises. Un passage diagnostique distinct à une instance donne 64,20 % pour la référence et 67,69 % pour le candidat, avec une attaque à 29,21 ms sur chaque binaire et aucun décrochage. Aucun callback mesuré n’a dépassé la période du bloc pendant le banc A/B. Toutes les mesures de pages verrouillées reviennent à zéro après fermeture des instances. Le coût CPU en jeu reste à confirmer sur des prises plus longues et répétées.
+Playback measurements vary across runs. A separate single-instance diagnostic run measured 64.20% for the baseline and 67.69% for the candidate, with a 29.21 ms onset and zero dropouts on both binaries. Every measured callback completed within the block period during the A/B benchmark. Locked-page counts returned to zero after the instances closed. Confirm playback CPU usage with longer, repeated runs.
 
-## Vérifications du candidat
+## Candidate verification
 
-- `xenia_dsp_memory_test` et `device_test` passent sur les deux versions. Ils couvrent notamment les alias, le repli MMU, les échecs de montage, l’invalidation JIT et interpréteur, l’horloge du transport et le repli MIDI externe.
-- `xenia_engine_test` passe sur les deux moteurs avec la ROM XT 2.33. Il couvre les notes, les banques, le rappel de presets et la restauration pendant le démarrage. Le banc VST confirme l’UID `XenA`, l’ordre des 391 paramètres, les 65 emplacements de programme et la lecture croisée d’un chunk MPCP contenant un état historique synthétique.
-- Un `dlclose` suivi de la sortie du processus plantait sur les deux binaires liés par Zig. Ces modules déclaraient des destructeurs C++ sans entrée `FINI_ARRAY`. Le candidat final ajoute cette finalisation pour le build Zig Linux. Le test VST croisé et deux sorties après `dlclose` passent sur la MPC. Avec une instance à 44,1 kHz et deux à 48 kHz, les prises finales de trois secondes donnent zéro décrochage et une attaque de 30,34 et 32,60 ms. Le PSS après déchargement est respectivement de 3,08 et 9,25 Mio, avec zéro page verrouillée.
-- Le paquet final embarque exactement ce binaire ARM64. Le validateur SDK retourne zéro erreur et les 508 avertissements connus de géométrie Q-Link. Le TUI régénéré a la même empreinte SHA-256 que le skin optimisé précédent (`7a5c08fce7df19e9c3b1ae85129e7024a74821827342654d012fe5e43112ef0d`).
+- `xenia_dsp_memory_test` and `device_test` pass on both versions. They cover aliasing, MMU fallback, mapping failures, JIT and interpreter invalidation, the transport clock and external MIDI fallback.
+- `xenia_engine_test` passes on both engines with the XT 2.33 ROM. It covers notes, banks, preset recall and state restoration during startup. The VST harness confirms UID `XenA`, the order of the 391 parameters, the 65 program slots and the ability of each build to read an MPCP chunk from the other build containing synthetic legacy state.
+- Both Zig-linked binaries crashed when the process exited after `dlclose`. Those modules registered C++ destructors without a `FINI_ARRAY` entry. The final candidate adds that finalization to the Linux Zig build. The VST cross-compatibility check and two process exits after `dlclose` pass on the MPC. The final three-second runs with one instance at 44.1 kHz and two at 48 kHz produce zero dropouts and onsets of 30.34 and 32.60 ms. PSS after unloading is 3.08 and 9.25 MiB, respectively, with zero locked pages.
+- The final package contains this exact ARM64 binary. The SDK validator reports zero errors and the 508 known Q-Link geometry warnings. The regenerated TUI has the same SHA-256 hash as the previous optimized skin (`7a5c08fce7df19e9c3b1ae85129e7024a74821827342654d012fe5e43112ef0d`).
 
-La campagne s’est déroulée dans un répertoire temporaire avec la ROM déjà présente. La recette dans l’application MPC, la réouverture d’un vrai projet avec automation et le rendu **Bounce to Audio Track** dans l’Arrangeur restent à effectuer.
+The tests ran in a temporary directory with the existing ROM. Acceptance testing in the MPC application, reopening a real project with automation and testing **Bounce to Audio Track** in the Arranger remain pending.
 
 ## CPU and memory optimization follow-up
 
@@ -41,9 +41,11 @@ In the preliminary two-instance MPC One Gen 2 run, both DSPs occupied core 4, bo
 
 The CPU candidate assigns each DSP to the allowed fast core with the fewest Xenia DSPs. It places the instance's audio producer and MC68331 on the available cores and reserves the last fast core for the MPC where the topology allows. The CPU display reads the instance DSP thread clock.
 
-The two ESSI interfaces have one input and one output queue each. At 32,768 frames, the four queues account for about 80.5 MiB of AArch64 ring storage per DSP. At 4,096 frames, the calculated allocation is about 70.4 MiB lower per single-DSP instance. The engine produces 128-frame blocks, the XT splits large requests into chunks of up to 1,024 frames and the internal latency limit is half the ring capacity. Candidate PSS and load peak remain unmeasured.
+The two ESSI interfaces have one input and one output queue each. At 32,768 frames, the four queues account for about 80.5 MiB of AArch64 ring storage per DSP. At 4,096 frames, the calculated allocation is about 70.4 MiB lower per single-DSP instance. The engine produces 128-frame blocks, the XT splits large requests into chunks of up to 1,024 frames and the internal latency limit is half the ring capacity. The [December 4 ring A/B](memory-benchmark.md#gearmulator-2228-ring-ab-on-mpc-one-gen-2) measured PSS, peak RSS and immediate post-unload PSS.
 
-The Windows ESSI test passed after 64 wraps of each input and output queue, using batched 2,048-frame reads and checking sample order. ARM64 runtime probes and the ROM-based harness remain pending.
+The Windows ESSI test passed after 64 wraps of each input and output queue, using batched 2,048-frame reads and checking sample order. The December 4 ARM64 Release passed the DSP-memory probe, the transport-clock probe, the cross-version VST state checks and the engine suite with XT ROM 2.33.
+
+The full ARM64 VST suite also passed on December 4. The legacy fixture was a 634-byte project chunk generated on the MPC from the published 0.1.2 module (ELF SHA-256 `ab8983c4bebb7391eb40b765f3fcd8b2e14adf4bbd223c58b7e67f6341e857d2`). The passing run used separate user-bank fixtures based on the audible A001 CS-80 ROM preset. User-bank playback and playback after restoring the edited user sound measured RMS 0.0971 and 0.0649 respectively. The suite also checked paused RANDOM release, state restoration during a pending bank change, invalid chunks and playback at 48 kHz. The host transcript is `build/perf-2.2.28/dec04-host.log`. [Xenia 0.1.2 release](https://github.com/sd88me/mpc-vst-xenia/releases/tag/v0.1.2)
 
 | ARM64 Release build | Module SHA-256 |
 | --- | --- |
@@ -52,11 +54,18 @@ The Windows ESSI test passed after 64 wraps of each input and output queue, usin
 
 BLD-02 passed for both Zig AArch64 builds with zero SDK 1.1 errors and 508 known Q-Link geometry warnings. Both modules export `VSTPluginMain`, declare `libc.so.6` and `libm.so.6` dependencies and retain the finalization section. The skin hash matches the previous test campaign.
 
-### Pending MPC checks
+### December 4 Arranger and automation checks
+
+The One Gen 2 ran MPC OS 3.10.1.12 with the installed Xenia CPU Beta `XenC`, module SHA-256 `adfbd80be850945b7dbd0d0a77b97ea1b3ee3a4882d6140a019ec8cba07b107e`. The project copy `0 0 Xenia Bounce` used four 600-pulse notes at bars 1–4, 120 BPM. Tapping the Arranger ruler moved the playhead from bar 1 to bar 3. After two touchscreen movements in Write mode, the `play_v1` (Filter 1 Cutoff) lane contained 17 automation events. After saving and reopening in Read mode, the Xenia control displayed 0 and then 127 without further edits. The clock probe separately checks MIDI-clock behavior on seeks.
+
+**AUD-05 failed on audio continuity.** Bounce to Audio Track was performed before adding automation. It used Selected Clip, Arrangement and a zero-second tail and produced 352,800 stereo 24-bit PCM frames at 44.1 kHz. The new clip starts at tick zero, uses source frames 0–352,799 and has Warp enabled. The four measured attacks were 51.45, 5.62, 22.86 and 5.26 ms after their scheduled note positions. In the 50–280 ms portion of each held note, the longest simultaneous dips below −90 dBFS were 37.73, 140.86, 130.61 and 101.59 ms. The saved project reopened with both instruments muted and the separate bounced track produced a stereo mixer signal peaking at −31.79 dB. The WAV and captures are in `build/perf-2.2.28/`.
+
+### Remaining acceptance coverage
+
+The [December 3 follow-up](cpu-benchmark.md#follow-up-on-mpc-one-gen-2) records the affinity comparison, release probes and the initial application playback and project reopen checks. The [December 4 extended runs](cpu-benchmark.md#december-4-extended-standalone-runs) reproduced dropouts with the CPU Beta project open and recorded zero on one held-note run with the app idle.
 
 | Case | Procedure |
 | --- | --- |
-| Standalone harness | On MPC One Gen 2 with the same XT 2.33 ROM, compare the reference, memory-only and memory-plus-CPU builds at 44.1 and 48 kHz with 128-frame blocks. Run the DSP memory, ROM engine, transport clock and VST state checks. |
-| PERF-01 / PERF-02 | Alternate builds with 2 s warmup. Test pause, held chords and preset changes with one, two and four instances as load permits. Record process and DSP CPU, render p99 and maximum, dropouts, level and onset. Compare against 2.90 and 2.67 ms and verify playback while removing a second instance. |
-| LIF-01 / LIF-02 | Track PSS, peak RSS, locked pages and system memory from load to final unload with one, two and four instances. Repeat cycles and record residual memory at 60 s with the same skin. |
-| AUD-04 / AUD-05 / PAR-02 / STA-04 / UI-02 | Check touch, Q-Links and transport across seeks. Save and reopen a project with automation. Bounce to a separate Arranger track, mute the source and verify the clip's position, duration and playback after reopening. Measure memory and graphics cache separately with the skin open and closed. |
+| PERF-01 / PERF-02 | Repeat the project-open and app-idle runs with the same harness executable, isolate the application workload and correlate it with the underruns. Use a matched A/B for any fix. |
+| LIF-02 | Check resident memory at 60 s after unload and across repeated cycles in the MPC application. The ring A/B and follow-up cover immediate and 60-second residual memory in the standalone harness. |
+| AUD-05 | Correlate the recorded WAV gaps with host cadence and producer underruns. Repeat the Arranger render and its independent playback after any fix. |
