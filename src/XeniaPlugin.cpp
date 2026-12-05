@@ -48,6 +48,7 @@ extern "C" void xenia_render_offline(void* inst, float* out, int frames);
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -58,7 +59,7 @@ extern "C" void xenia_render_offline(void* inst, float* out, int frames);
 #define XENIA_UID "XenA"
 #endif
 #ifndef XENIA_VERSION
-#define XENIA_VERSION 1101
+#define XENIA_VERSION 1200
 #endif
 
 #if defined(XENIA_ZIG_DSO_FINALIZE)
@@ -309,7 +310,6 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
-        (void)plain;
         if (index < 0 || index >= kNumParams) return false;
         const PSpec& s = g_pspecs[index];
         char buf[128];
@@ -349,6 +349,7 @@ public:
 
     std::atomic<bool> loading_{false};   // set around an MPC chunk load (wrapped effSetChunk)
     void requestResync() { resync_.store(true); }
+    std::mutex& programMutex() { return programMu_; }
 
     void audioLifecycle(VstInt32 opcode, VstIntPtr value)
     {
@@ -564,11 +565,12 @@ private:
                     pushValue(i, 0.0f);
                 }
         {   // a favourite picked in the MPC's PRESET menu (not the re-pick that follows a project load: the project's sound wins)
-            const int prog = currentProgram();
+            const int prog = readProgram();
             if (prog != lastProgram_)
             {
                 lastProgram_ = prog;
                 if (prog > 0 && now >= ignoreProgUntil_.load()) loadFav(prog - 1);
+                else activeFavourite_.store(-1);
             }
         }
         if (favDirty_.exchange(false)) { saveFavs(); wantDisplay_ = true; }   // new names in the PRESET menu
@@ -732,14 +734,32 @@ private:
 
     void nameProgram(int i)   // favMu_ held
     {
+        std::lock_guard<std::mutex> programLock(programMu_);
         programs_[(size_t)i + 1].name = std::to_string(i + 1) + " " + (favs_[(size_t)i].used ? favs_[(size_t)i].name : std::string("--"));
     }
 
-    void loadFav(int slot)   // worker thread
+    unsigned soundGeneration()
+    {
+        char value[24];
+        return engineGet("sound_gen", value, sizeof value) ? std::strtoul(value, nullptr, 10) : 0;
+    }
+
+    int activeFavourite()
+    {
+        return soundGeneration() == favouriteSoundGen_.load() ? activeFavourite_.load() : -1;
+    }
+
+    void loadFav(int slot)
     {
         std::string st;
         { std::lock_guard<std::mutex> g(favMu_); if (slot >= 0 && slot < kFavSlots && favs_[(size_t)slot].used) st = favs_[(size_t)slot].state; }
-        if (!st.empty()) applyState(st);
+        if (!st.empty())
+        {
+            applyState(st);
+            favouriteSoundGen_.store(soundGeneration());
+            activeFavourite_.store(slot);
+        }
+        else activeFavourite_.store(-1);
     }
 
     void localChanged(int index, float plain)
@@ -759,6 +779,13 @@ private:
             if (k == nchars + 4) { saveTyped(); return; }       // SAVE
             { std::lock_guard<std::mutex> g(kbMu_); typeKey(k); }
             kbDirty_.store(true);
+            return;
+        }
+        if (index == kReload)
+        {
+            const int slot = activeFavourite();
+            if (slot >= 0) loadFav(slot);
+            else engineSet("reload_patch", "1");
             return;
         }
         if (index == kRandom)
@@ -794,7 +821,7 @@ private:
         }
         if (index == kFavDel)   // the favourite that is picked now
         {
-            const int prog = currentProgram();
+            const int prog = readProgram();
             if (prog < 1 || prog > kFavSlots) return;
             bool had;
             {
@@ -802,7 +829,11 @@ private:
                 had = favs_[(size_t)prog - 1].used;
                 if (had) { favs_[(size_t)prog - 1] = Fav(); nameProgram(prog - 1); }
             }
-            if (had) favDirty_.store(true);
+            if (had)
+            {
+                if (activeFavourite_.load() == prog - 1) activeFavourite_.store(-1);
+                favDirty_.store(true);
+            }
         }
     }
 
@@ -842,10 +873,29 @@ private:
         int slot = -1;
         {
             std::lock_guard<std::mutex> g(favMu_);
+            const auto comparable = [](std::string_view state) {
+                // Older builds stored the complete patch hex without its closing quote.
+                while (!state.empty() && (state.back() == '}' || state.back() == '"')) state.remove_suffix(1);
+                return state;
+            };
+            const auto matches = [&](int i) {
+                return i >= 0 && favs_[(size_t)i].used && comparable(favs_[(size_t)i].state) == comparable(v.state);
+            };
+            const int active = activeFavourite();
+            if (matches(active)) slot = active;
+            for (int i = 0; i < kFavSlots && slot < 0; ++i) if (matches(i)) slot = i;
             for (int i = 0; i < kFavSlots && slot < 0; ++i) if (!favs_[(size_t)i].used) slot = i;
             if (slot >= 0) { favs_[(size_t)slot] = v; nameProgram(slot); }
         }
-        if (slot >= 0) favDirty_.store(true);
+        if (slot >= 0)
+        {
+            if (engineState() == v.state)
+            {
+                favouriteSoundGen_.store(soundGeneration());
+                activeFavourite_.store(slot);
+            }
+            favDirty_.store(true);
+        }
     }
 
 public:
@@ -892,6 +942,14 @@ private:
     std::atomic<bool> skinDirty_{false};
     std::mutex skinMu_;
     std::atomic<long long> ignoreProgUntil_{0};
+    std::mutex programMu_; // Protect the host's programme selection and names.
+    int readProgram()
+    {
+        std::lock_guard<std::mutex> programLock(programMu_);
+        return currentProgram();
+    }
+    std::atomic<int> activeFavourite_{-1};
+    std::atomic<unsigned> favouriteSoundGen_{0};
     int lastProgram_ = 0;   // worker thread
     // audio thread: resampler
     MpcBounce bounce_;
@@ -913,6 +971,13 @@ namespace {
 VstIntPtr xeniaDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr value, void* ptr, float opt)
 {
     if (e->object) static_cast<XeniaPlugin*>(e->object)->audioLifecycle(opcode, value);
+    if (e->object && (opcode == effSetProgram || opcode == effGetProgram ||
+                      opcode == effGetProgramName || opcode == effGetProgramNameIndexed))
+    {
+        auto* plugin = static_cast<XeniaPlugin*>(e->object);
+        std::lock_guard<std::mutex> programLock(plugin->programMutex());
+        return mpc::detail::dispatcher(e, opcode, index, value, ptr, opt);
+    }
     if (opcode == effSetChunk && e->object && ptr && value > 0)
     {
         XeniaPlugin* p = static_cast<XeniaPlugin*>(e->object);

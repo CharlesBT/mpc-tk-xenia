@@ -134,8 +134,8 @@ int main(int argc, char** argv)
     a->dispatcher(a, effGetEffectName, 0, 0, name, 0);
     CHECK(a->uniqueID == (VstInt32)0x58656e41, "uid XenA (%08x)", (unsigned)a->uniqueID);
     CHECK(!std::strcmp(name, XENIA_EXPECT_NAME), "name \"%s\"", name);
-    CHECK(a->numParams == 391, "391 params: 332 frozen + 59 appended (%d)", a->numParams);
-    CHECK(a->dispatcher(a, effGetVendorVersion, 0, 0, nullptr, 0) == 1101, "version 1101");
+    CHECK(a->numParams == 392 && idx("reload_patch") == 391, "RELOAD appended (%d)", a->numParams);
+    CHECK(a->dispatcher(a, effGetVendorVersion, 0, 0, nullptr, 0) == 1200, "version 1200");
     {
         int bad = 0, i = 0;
         FILE* f = std::fopen("params.lock", "r");
@@ -145,11 +145,11 @@ int main(int argc, char** argv)
             line[std::strcspn(line, "\r\n")] = 0;
             if (!line[0]) continue;
             const bool slot = i >= kNumEngineParams && i < kNumEngineParams + kNumPopups;
-            if (slot ? !std::strstr(line, "__open") : std::strcmp(line, g_pspecs[i].key) != 0) bad++;
+            if (i >= kNumParams || (slot ? !std::strstr(line, "__open") : std::strcmp(line, g_pspecs[i].key) != 0)) bad++;
             i++;
         }
         if (f) std::fclose(f);
-        CHECK(f && bad == 0 && i == 391, "order = params.lock (%d keys, %d differ)", i, bad);
+        CHECK(f && bad == 0 && i == kNumParams, "order = params.lock (%d keys, %d differ)", i, bad);
         CHECK(!std::strcmp(g_pspecs[0].key, "bank_index") && !std::strcmp(g_pspecs[253].key, "ui_open"), "0 = bank_index, 253 = ui_open");
     }
     CHECK(waitReady(a), "booted (%s)", eng(a, "loading_status").c_str());
@@ -319,6 +319,13 @@ int main(int argc, char** argv)
         xenia_dbg_tick(a);
         CHECK(engi(a, "bank_index") == fb && engi(a, "preset") == fp && engi(a, "F1Cutoff") == 21, "PRESET 1 recalls %d/%d with F1 CUTOFF %d",
               engi(a, "bank_index"), engi(a, "preset"), engi(a, "F1Cutoff"));
+        a->setParameter(a, CUT, norm(CUT, 77));
+        settle(a, 100);
+        CHECK(engi(a, "F1Cutoff") == 77, "editing the recalled favourite changes the cutoff");
+        a->setParameter(a, idx("reload_patch"), 1.0f);
+        settle(a, 200);
+        a->setParameter(a, idx("reload_patch"), 0.0f);
+        CHECK(engi(a, "F1Cutoff") == 21, "RELOAD restores the saved favourite's cutoff");
         a->setParameter(a, DEL, 1.0f);
         settle(a);
         a->dispatcher(a, effGetProgramNameIndexed, 1, 0, pn, 0);

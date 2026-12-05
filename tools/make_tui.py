@@ -445,7 +445,7 @@ PLAY_POS = {"play_v1": (208, 318), "play_v2": (358, 318), "play_v3": (508, 318),
 PLAY_CAPS = {"AllocationMode": "Alloc", "Assignment": "Assign", "Detune": "Detune", "EffectType": "Type", "EffectParamA": "Param A",
              "EffectParamB": "Param B", "EffectParamC": "Param C", "ChorusEnabled": "Chorus", "AmpVolume": "Volume", "Pan": "Pan",
              "gain": "Gain %", "dsp_clock": "DSP Clock"}
-PLAY_KEYS = [("random_patch", "RANDOM"), ("all_notes_off", "PANIC"), ("fav_add", "+ FAV"), ("init_patch", "INIT"), ("fav_del", "- FAV"), ("skin", "SKIN")]
+PLAY_KEYS = [("random_patch", "RANDOM"), ("all_notes_off", "PANIC"), ("fav_add", "+ FAV"), ("init_patch", "INIT"), ("fav_del", "- FAV"), ("skin", "SKIN"), ("reload_patch", "RELOAD")]
 LCD_X0, LCD_X1, LCD_Y0, LCD_Y1 = 133, 733, 54, 192     # centred in the ellipse (14..232)
 
 
@@ -578,7 +578,7 @@ def play_display(art, d, kids):
     kids.append(entry("preset dial", T("xdial", "dk_xdial"), {"version": 1, "handleName": "Data"},
                       "%d %d %d %d" % (dx - DIAL // 2, dy - DIAL // 2, DIAL, DIAL), remap=P("preset"), focus="Yes"))
     for i, (k, cap) in enumerate(PLAY_KEYS):
-        key_button(kids, k, 1112 + (i % 2) * 104, 52 + (i // 2) * 86, cap)
+        key_button(kids, k, 1112 + (i % 2) * 104, 38 + (i // 2) * 67, cap, w=96, h=62, r=16)
 
 
 KB_ROWS = [("1234567890", ["kb_bksp"]), ("QWERTYUIOP", []), ("ASDFGHJKL-", []), ("ZXCVBNM", ["kb_space"])]

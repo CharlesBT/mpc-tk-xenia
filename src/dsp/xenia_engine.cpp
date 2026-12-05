@@ -150,7 +150,8 @@ struct Inst {
     std::mutex qm;
     std::vector<Cmd> q;
     HostTransport transport;
-    int next_midi_bank = -1;                                   // bank select held until a valid program change
+    std::atomic<unsigned> sound_gen{0};
+    std::atomic<int> next_midi_bank{-1};                                   // bank select held until a valid program change
 
     /* what the UI reads: the edit buffer's raw parameter bytes, the current sound */
     std::atomic<uint8_t> raw[256];
@@ -717,9 +718,13 @@ void eng_midi(void *p, const uint8_t *msg, int len) {
     }
     const uint8_t st = msg[0] & 0xf0;
     if (st == 0xc0 && len >= 2) {
-        const int bank = in->next_midi_bank >= 0 ? in->next_midi_bank : in->bank.load();
+        const int pending = in->next_midi_bank.load();
+        const int bank = pending >= 0 ? pending : in->bank.load();
         if (msg[1] < bank_count(in, bank)) {
-            in->next_midi_bank = -1;
+            if (pending >= 0) {
+                int expected = pending;
+                in->next_midi_bank.compare_exchange_strong(expected, -1);
+            }
             select_sound(in, bank, msg[1], true);
         }
         return;
@@ -751,6 +756,7 @@ int slot_key(const char *key, const char *prefix, int max, bool *on) {
 int pages(int count) { return std::max(1, (count + kPatchSlots - 1) / kPatchSlots); }
 
 void select_sound(Inst *in, int bank, int prog, bool follow_bank_page) {
+    ++in->sound_gen;
     bank = std::max(0, std::min(nbanks(in) - 1, bank));
     prog = std::max(0, std::min(bank_count(in, bank) - 1, prog));
     in->bank = bank;
@@ -773,6 +779,8 @@ void select_sound(Inst *in, int bank, int prog, bool follow_bank_page) {
 int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
 void restore_state(Inst *in, const char *s) {
+    ++in->sound_gen;
+    in->next_midi_bank = -1;
     auto num = [&](const char *k, int def) {
         const char *q = strstr(s, k);
         return q ? atoi(q + strlen(k)) : def;
@@ -865,7 +873,8 @@ void eng_set(void *p, const char *key, const char *val) {
         return;
     }
     if (!strcmp(key, "all_notes_off")) { if (atoi(val)) { Cmd c; c.type = C_PANIC; in->push(std::move(c)); } return; }
-    if (!strcmp(key, "init_patch")) { if (atoi(val)) { Cmd c; c.type = C_INIT; in->push(std::move(c)); } return; }
+    if (!strcmp(key, "reload_patch")) { if (atoi(val)) select_sound(in, in->bank, in->preset); return; }
+    if (!strcmp(key, "init_patch")) { if (atoi(val)) { ++in->sound_gen; Cmd c; c.type = C_INIT; in->push(std::move(c)); } return; }
     if (!strcmp(key, "dsp_clock")) { in->clock = std::max(10, std::min(100, atoi(val))); return; }
     if (!strcmp(key, "gain")) { in->gain = std::max(10, std::min(400, atoi(val))); return; }
     if (!strcmp(key, "state")) { restore_state(in, val); return; }
@@ -948,6 +957,7 @@ int eng_get(void *p, const char *key, char *buf, int n) {
     if (!strcmp(key, "ready")) return put(buf, n, "%d", in->ready.load() ? 1 : 0);
     if (!strcmp(key, "names_done")) return put(buf, n, "%d", in->names_done.load() ? 1 : 0);
     if (!strcmp(key, "display_rev")) return put(buf, n, "%u", in->rev.load());
+    if (!strcmp(key, "sound_gen")) return put(buf, n, "%u", in->sound_gen.load());
     if (!strcmp(key, "state")) {
         std::lock_guard<std::mutex> l(in->sm);
         int off = snprintf(buf, n, "{\"state_version\":1,\"bank\":%d,\"preset\":%d,\"gain\":%d,\"clock\":%d,\"p1\":%d,\"p2\":%d,\"p3\":%d,\"p4\":%d", in->bank.load(), in->preset.load(),
