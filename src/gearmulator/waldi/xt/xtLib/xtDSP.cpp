@@ -69,8 +69,8 @@ namespace xt
 
 //		getPeriph().disableTimers(true);
 
-		m_periphX.getEssi0().writeEmptyAudioIn(64);
-		m_periphX.getEssi1().writeEmptyAudioIn(64);
+		m_periphX.getEssi0().writeEmptyAudioIn(dsp56k::g_audioStartupFrames);
+		m_periphX.getEssi1().writeEmptyAudioIn(dsp56k::g_audioStartupFrames);
 
 		hdi08().setRXRateLimit(0);
 		hdi08().setTransmitDataAlwaysEmpty(false);
@@ -96,6 +96,9 @@ namespace xt
 
 	void DSP::exec()
 	{
+#if defined(__linux__)
+		m_workerHandle.store({}, std::memory_order_release);
+#endif
 		m_thread->join();
 		m_thread.reset();
 
@@ -141,6 +144,9 @@ namespace xt
 #endif
 
 		m_thread->setLogToStdout(false);
+#if defined(__linux__)
+		m_workerHandle.store(m_thread->nativeHandle(), std::memory_order_release);
+#endif
 	}
 
 	void DSP::onUCRxEmpty(bool _needMoreData)

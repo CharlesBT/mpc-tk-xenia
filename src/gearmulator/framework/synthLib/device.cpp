@@ -2,6 +2,7 @@
 
 #include "audioTypes.h"
 
+#include "dsp56kBase/audioRingSize.h"
 #include "dsp56kBase/logging.h"
 
 #include <algorithm>
@@ -194,7 +195,7 @@ namespace synthLib
 
 	void Device::setExtraLatencySamples(const uint32_t _size)
 	{
-		constexpr uint32_t maxLatency = 16384;  // must match Audio::RingBufferSize / 2 in dsp56kEmu
+		constexpr uint32_t maxLatency = dsp56k::g_audioRingSize / 2;
 
 		m_extraLatency = std::min(_size, maxLatency);
 

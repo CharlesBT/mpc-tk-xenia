@@ -280,9 +280,11 @@ namespace xt
 		outputs[10] = m_dummyOutput.data();
 		outputs[11] = m_dummyOutput.data();
 
+		// Reserve room for the boot input and the maximum extra latency before writing a batch.
+		constexpr uint32_t maxFrames = dsp56k::g_audioRingSize / 2 - dsp56k::g_audioStartupFrames;
 		while (_frames)
 		{
-			const auto processCount = std::min(_frames, static_cast<uint32_t>(1024));
+			const auto processCount = std::min(_frames, maxFrames);
 			_frames -= processCount;
 
 			if (m_useVoiceExpansion)
