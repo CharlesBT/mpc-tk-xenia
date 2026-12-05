@@ -18,6 +18,7 @@ namespace dsp56k
 		uint8_t* reserveAddressRange(size_t _byteSize) { return nullptr; }
 		bool createBackingStore(size_t _byteSize) { return false; }
 		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr, bool _lockPages = true) { return nullptr; }
+		bool unmapRegion(void* _addr) { return false; }
 		void releaseAll() {}
 	};
 #else
@@ -54,10 +55,8 @@ namespace dsp56k
 		// Returns the mapped address on success, nullptr on failure
 		void* mapRegion(size_t _backingByteOffset, size_t _byteSize, void* _targetAddr, bool _lockPages = true);
 
-#ifdef _WIN32
 		// Unmap a previously mapped region
 		bool unmapRegion(void* _addr);
-#endif
 
 		// Release all resources (unmaps, frees address range, closes backing store)
 		void releaseAll();
