@@ -21,7 +21,7 @@ namespace xt
 	, m_index(_index)
 	, m_name({static_cast<char>('A' + _index)})
 	, m_periphX()
-	, m_memory(g_memoryValidator, g_pMemSize, g_xyMemSize, g_bridgedAddr, m_memoryBuffer)
+	, m_memory(g_memoryValidator, g_pMemSize, g_xyMemSize, g_bridgedAddr)
 	, m_dsp(m_memory, &m_periphX, &m_periphNop)
 	, m_boot(m_dsp)
 	{

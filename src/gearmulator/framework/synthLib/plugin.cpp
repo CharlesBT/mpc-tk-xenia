@@ -122,6 +122,8 @@ namespace synthLib
 			m_midiIn.insert(m_midiIn.begin(), marker);
 		}
 
+		if(m_midiClockEnabled && (!_isPlaying || discontinuity == TransportDiscontinuity::Seek))
+			m_midiClock.restart();
 		processMidiInEvents();
 		processMidiClock(_bpm, _ppqPos, _isPlaying, _count);
 

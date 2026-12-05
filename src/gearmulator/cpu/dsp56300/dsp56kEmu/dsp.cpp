@@ -99,7 +99,8 @@ namespace dsp56k
 		perif[0]->setSymbols(m_disasm);
 		perif[1]->setSymbols(m_disasm);
 
-		clearOpcodeCache();
+		if constexpr(!g_useJIT)
+			clearOpcodeCache();
 
 		resetHW();
 	}
@@ -319,6 +320,13 @@ namespace dsp56k
 
 	void DSP::execOp(const TWord op)
 	{
+		// Explicit interpreter entry points are also available on JIT builds.
+		if constexpr(g_useJIT)
+		{
+			if (m_opcodeCache.empty())
+				clearOpcodeCache();
+		}
+
 		getASM(op, m_opWordB);
 
 		m_currentOpLen = 1;
@@ -1033,7 +1041,7 @@ namespace dsp56k
 
 		const auto res = mem.set(MemArea_P, _offset, _value);
 
-		if (_offset < m_opcodeCache.size() && oldValue != _value)
+		if (_offset < mem.sizeP() && oldValue != _value)
 		{
 			notifyProgramMemWrite(_offset);
 			m_jit.notifyProgramMemWrite(_offset);
@@ -1058,7 +1066,8 @@ namespace dsp56k
 
 	void DSP::notifyProgramMemWrite(TWord _offset)
 	{
-		m_opcodeCache[_offset].op = &DSP::op_ResolveCache;
+		if (_offset < m_opcodeCache.size())
+			m_opcodeCache[_offset].op = &DSP::op_ResolveCache;
 		if constexpr(!g_useJIT)
 			m_opcodeCycleCache[_offset] = 0;
 
@@ -1343,7 +1352,8 @@ namespace dsp56k
 
 	void DSP::clearOpcodeCache(const TWord _address)
 	{
-		m_opcodeCache[_address].op = &DSP::op_ResolveCache;
+		if (_address < m_opcodeCache.size())
+			m_opcodeCache[_address].op = &DSP::op_ResolveCache;
 		if constexpr(!g_useJIT)
 			m_opcodeCycleCache[_address] = 0;
 		m_jit.notifyProgramMemWrite(_address);

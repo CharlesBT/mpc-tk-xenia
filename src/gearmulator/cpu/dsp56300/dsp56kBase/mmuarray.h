@@ -81,7 +81,10 @@ namespace dsp56k
 			const auto backingBytes = (m_numBlocks + 1) * blockBytes;
 
 			if (!m_mmu.createBackingStore(backingBytes))
+			{
+				m_mmu.releaseAll();
 				return initFallback();
+			}
 
 			// The default block is at the end of the backing store
 			m_defaultBlockOffset = m_numBlocks * blockBytes;
@@ -198,8 +201,10 @@ namespace dsp56k
 			const auto backingOffset = blockIdx * blockBytes;
 			auto* target = reinterpret_cast<uint8_t*>(m_ptr) + blockIdx * blockBytes;
 
-			// Unmap the current (shared default) mapping for this block
+			// Windows needs a placeholder before replacing the view. POSIX uses MAP_FIXED.
+#ifdef _WIN32
 			m_mmu.unmapRegion(target);
+#endif
 
 			// Map to the block's own private region in the backing store
 			if (!m_mmu.mapRegion(backingOffset, blockBytes, target))
