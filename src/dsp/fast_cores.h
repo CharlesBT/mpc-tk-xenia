@@ -11,8 +11,8 @@
 
 namespace fastcores {
 
-// Keep the last fast core available to the MPC audio thread. Respect the
-// affinity inherited from the host and leave homogeneous systems to Linux.
+// Spread DSP workers across the fast cores allowed by the host and leave
+// homogeneous systems to Linux.
 inline Topology usable()
 {
     cpu_set_t allowed;
@@ -74,9 +74,9 @@ public:
         return dspCore >= 0 && topology.canSeparateWorkers();
     }
 
-    void startSteadyPlayback(pthread_t microcontroller) const
+    void finishStartup(pthread_t microcontroller) const
     {
-        if (microcontroller == pthread_t{} || dspCore != topology.fast[1]) return;
+        if (!canSeparateWorkers() || microcontroller == pthread_t{} || dspCore != topology.fast[1]) return;
         // This instance would normally put its MCU on the first DSP core.
         // Move only that worker, keeping the producer and the first MCU local.
         const auto efficientMask = makeMask(topology.efficient);

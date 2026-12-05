@@ -14,11 +14,9 @@ struct Core {
 struct Topology {
     std::vector<int> fast;
     std::vector<int> efficient;
-    bool hostCoreReserved = false;
-
     bool canSeparateWorkers() const
     {
-        return hostCoreReserved && fast.size() >= 3 && efficient.size() >= 2;
+        return fast.size() >= 3 && efficient.size() >= 2;
     }
 };
 
@@ -31,12 +29,8 @@ inline Topology classify(const std::vector<Core>& cores)
     if (limits.first->maxFrequency <= 0 || limits.first->maxFrequency == best) return {};
 
     Topology result;
-    result.hostCoreReserved = std::count_if(cores.begin(), cores.end(), [best](const Core& core) {
-        return core.maxFrequency == best;
-    }) >= 3;
-    const int reserved = result.hostCoreReserved ? limits.second->number : -1;
     for (const Core& core : cores) {
-        if (!core.allowed || core.number == reserved) continue;
+        if (!core.allowed) continue;
         if (core.maxFrequency == best) result.fast.push_back(core.number);
         else result.efficient.push_back(core.number);
     }

@@ -614,12 +614,18 @@ void emu_main(Inst *in) {
     ask_for_sound(in->bank.load() < kBanks ? in->bank.load() : 0, in->bank.load() < kBanks ? in->preset.load() : 0);
     in->set_status("Warming up...");
     // (the first sound's edit buffer must have arrived, or the first notes play the ROM's power-on state: silence)
-    for (int i = 0; (i < kTargetFill / kBlock + 2 || (want.active && i < 4000)) && !in->stop; i++) produce(kBlock);
+    constexpr uint32_t startupFill = kTargetFill + 2 * kBlock;
+    for (unsigned i = 0; (i < startupFill / kBlock || (want.active && i < 4000)) && !in->stop; ++i) {
+        produce(kBlock);
+        const uint32_t written = in->wr.load(std::memory_order_relaxed);
+        if (written > startupFill)
+            in->rd.store(written - startupFill, std::memory_order_relaxed);
+    }
+    placement.finishStartup(workers.microcontroller);
     in->ready = true;
     in->set_status("Ready - ROM loaded");
     xlog("[emu] ready");
 
-    bool redistribute = placement.canSeparateWorkers();
     while (!in->stop) {
         const uint32_t consumed = in->rd.load(std::memory_order_acquire);
         const uint32_t fill = in->wr.load(std::memory_order_relaxed) - consumed;
@@ -642,12 +648,6 @@ void emu_main(Inst *in) {
             if (in->stop || !in->offline_active) continue;
             frames = static_cast<int>(std::min<uint32_t>(in->offline_target - produced, kBlock));
         } else if (fill >= (uint32_t)kTargetFill || fill + kBlock > (uint32_t)kRingFrames) {
-            // Confirm that live playback has started and let the ring refill
-            // before moving any worker. Leave firmware startup on its original placement.
-            if (redistribute && consumed >= kRate) {
-                placement.startSteadyPlayback(workers.microcontroller);
-                redistribute = false;
-            }
             std::this_thread::sleep_for(std::chrono::microseconds(500));
             continue;
         }
