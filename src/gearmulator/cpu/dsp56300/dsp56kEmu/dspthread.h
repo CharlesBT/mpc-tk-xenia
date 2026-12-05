@@ -50,6 +50,10 @@ namespace dsp56k
 
 		DSP& dsp() { return m_dsp; }
 
+#if defined(__linux__)
+		pthread_t nativeHandle() const { return m_thread; }
+#endif
+
 		bool runThread() const { return m_runThread; }
 
 	private:

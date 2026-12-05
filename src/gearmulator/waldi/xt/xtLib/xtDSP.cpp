@@ -74,6 +74,11 @@ namespace xt
 
 		hdi08().setRXRateLimit(0);
 		hdi08().setTransmitDataAlwaysEmpty(false);
+		const auto notifyUc = [this]{ m_hardware.notifyUcDspProgress(); };
+		hdi08().setWriteTxCallback(notifyUc);
+		hdi08().setReadRxCallback(notifyUc);
+		hdi08().setHostStateChangedCallback(notifyUc);
+		m_dsp.setInterruptIdleCallback(notifyUc);
 
 		m_hdiUC.setRxEmptyCallback([&](const bool needMoreData)
 		{

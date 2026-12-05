@@ -216,6 +216,8 @@ namespace xt
 	void Hardware::processUcCycle()
 	{
 		syncUcToDSP();
+		if(m_terminateUcThread)
+			return;
 
 		const auto deltaCycles = m_uc.exec();
 		if(m_esaiFrameIndex > 0)
@@ -249,8 +251,7 @@ namespace xt
 			return;
 
 		m_midi.process(_frames);
-
-		beginProcessAudio();
+		m_midiIn.refill();
 
 		// DSP3 (index 1) outputs final audio on ESSI0, single DSP uses index 0
 		auto& essiMain = m_dsps[getMainDspIdx()]->getPeriph().getEssi0();
@@ -345,7 +346,6 @@ namespace xt
 			outputs[5] += processCount;
 		}
 
-		endProcessAudio();
 	}
 
 	void Hardware::ensureBufferSize(const uint32_t _frames)

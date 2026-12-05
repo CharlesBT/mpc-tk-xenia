@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "dsp56kEmu/dsp.h"
 #include "dsp56kEmu/dspthread.h"
 #include "dsp56kEmu/peripherals.h"
@@ -51,6 +53,9 @@ namespace xt
 
 		dsp56k::DSPThread& thread() { return *m_thread; }
 		bool hasThread() const { return m_thread != nullptr; }
+#if defined(__linux__)
+		pthread_t workerHandle() const { return m_workerHandle.load(std::memory_order_acquire); }
+#endif
 		bool haveSentTXToDSP() const { return m_haveSentTXtoDSP; }
 		void onDspBooted();
 
@@ -74,6 +79,9 @@ namespace xt
 		uint32_t m_hdiHF01 = 0;	// uc => DSP
 
 		std::unique_ptr<dsp56k::DSPThread> m_thread;
+#if defined(__linux__)
+		std::atomic<pthread_t> m_workerHandle{};
+#endif
 		dsp56k::DspBoot m_boot;
 	};
 }

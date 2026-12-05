@@ -46,6 +46,9 @@ target_link_libraries(xenia_dsp PUBLIC xtLib wLib hardwareLib 68kEmu synthLib ba
 add_executable(xenia_engine_test test/engine_test.cpp)
 target_link_libraries(xenia_engine_test PRIVATE xenia_dsp)
 
+add_executable(xenia_uc_dsp_wait_test EXCLUDE_FROM_ALL test/uc_dsp_wait_test.cpp)
+target_link_libraries(xenia_uc_dsp_wait_test PRIVATE xenia_dsp)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_executable(xenia_dsp_memory_test EXCLUDE_FROM_ALL test/dsp_memory_test.cpp)
   target_link_libraries(xenia_dsp_memory_test PRIVATE xenia_dsp)

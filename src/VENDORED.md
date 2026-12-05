@@ -13,6 +13,8 @@
   - The JIT engine creates the interpreter opcode cache on first interpreted instruction and grows its block pool on demand.
     Writes to program memory still invalidate compiled code and cover aliases, even before the interpreter cache exists.
   - The DSP audio rings in the Xenia build use 2048 frames each. The XT hardware path reserves room for startup input and the device latency cap.
+  - After boot, the XT microcontroller waits for DSP host-port changes and completed interrupts. Shutdown releases these waits and the DSP-frame clock wait.
+    The XT exposes the DSP and MC68331 worker handles on Linux for placement and CPU measurement per instance.
   - `synthLib` emits the MPC-derived MIDI clock only during playback, restarts it on a seek and preserves the external MIDI clock fallback.
     It keeps the upstream double-precision PPQ and transport events. `device_test` exercises clock start, tempo changes, seeks and fallback.
   - The migrated reference is the optimized 2.2.20 build at `42e3ffe`. See the [CPU benchmark](../docs/cpu-benchmark.md)

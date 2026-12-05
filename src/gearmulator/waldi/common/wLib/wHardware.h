@@ -1,8 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 
 #include "dsp56kEmu/types.h"
 
@@ -39,6 +41,7 @@ namespace wLib
 		void resumeDSP();
 
 		void ucYieldLoop(const std::function<bool()>& _continue);
+		void notifyUcDspProgress();
 
 		// Request that any active ucYieldLoop exits immediately.
 		// Used during shutdown so the UC thread can check m_destroy.
@@ -62,16 +65,9 @@ namespace wLib
 		bool dspMayRun() const;			// under m_haltDSPmutex
 		void processMidiInput();
 
-		// Derived-class processAudio must bracket its body with these.
-		// Begin sets the flag and wakes any UC thread sleeping in ucYieldLoop.
-		// End clears the flag; no wake needed because waiters only sleep while
-		// the flag is false.
-		void beginProcessAudio();
-		void endProcessAudio();
-
 		// timing
 		const double m_samplerateInv;
-		uint32_t m_esaiFrameIndex = 0;
+		std::atomic<uint32_t> m_esaiFrameIndex{0};
 		uint32_t m_lastEsaiFrameIndex = 0;
 		int64_t m_remainingUcCycles = 0;
 		double m_remainingUcCyclesD = 0;
@@ -89,7 +85,7 @@ namespace wLib
 		dsp56k::ConditionVariable m_requestedFramesAvailableCv;
 		size_t m_requestedFrames = 0;
 
-		bool m_haltDSP = false;
+		std::atomic<bool> m_haltDSP{false};
 		dsp56k::ConditionVariable m_haltDSPcv;
 		std::mutex m_haltDSPmutex;
 
@@ -102,13 +98,8 @@ namespace wLib
 		std::atomic<bool> m_ucWaitsForDsp{false};	// the UC waits in ucYieldLoop, no frame limit meanwhile
 		std::atomic<bool> m_dspWaitsForUc{false};	// the DSP waits in onEsaiCallback, see wakeDspIfWaiting
 
-		// Paired with m_processAudioCv/Mutex.  The audio callback flips this
-		// to true for the duration of a buffer; ucYieldLoop uses it to decide
-		// between spinning (audio active → low latency) and sleeping on the
-		// CV (audio idle → save CPU).
-		std::atomic<bool> m_processAudio{false};
-		std::mutex m_processAudioMutex;
-		dsp56k::ConditionVariable m_processAudioCv;
+		std::mutex m_ucDspMutex;
+		std::condition_variable m_ucDspChanged;
 
 		bool m_bootCompleted = false;
 		std::atomic<bool> m_terminateUcThread{false};

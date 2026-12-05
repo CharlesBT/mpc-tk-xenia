@@ -170,7 +170,11 @@ namespace dsp56k
 				m_pendingInterrupts.pop_front();
 
 				if (m_pendingInterrupts.empty())
+				{
 					m_interruptFunc = m_execPeripheralsFunc;
+					if(m_interruptIdleCallback)
+						m_interruptIdleCallback();
+				}
 				else
 					m_interruptFunc = &dspExecInterrupts;
 			}
@@ -188,8 +192,9 @@ namespace dsp56k
 			return;
 		}
 
-		// it is important that the processing mode is switched first before popping the vector to prevent a possible race condition in hasPendingInterrupt()
+		// Publish the in-service flag before removing the vector from the queue.
 		{
+			m_servicingInterrupt.store(true, std::memory_order_release);
 			m_processingMode = FastInterrupt;
 			m_pendingInterrupts.pop_front();
 		}
@@ -279,9 +284,14 @@ namespace dsp56k
 	void DSP::execDefaultPreventInterrupt()
 	{
 		m_processingMode = Default;
+		m_servicingInterrupt.store(false, std::memory_order_release);
 
 		if(m_pendingInterrupts.empty())
+		{
 			m_interruptFunc = m_execPeripheralsFunc;
+			if(m_interruptIdleCallback)
+				m_interruptIdleCallback();
+		}
 		else
 			m_interruptFunc = &dspExecInterrupts;
 	}
@@ -1430,6 +1440,7 @@ namespace dsp56k
 		if(isInterruptMasked(_interruptVectorAddress))
 			return false;
 
+		m_servicingInterrupt.store(true, std::memory_order_release);
 		execInterrupt(_interruptVectorAddress);
 
 		while(m_processingMode != Default)

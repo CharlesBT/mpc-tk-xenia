@@ -43,57 +43,53 @@ namespace wLib
 
 	void Hardware::ucYieldLoop(const std::function<bool()>& _continue)
 	{
-		const auto dspHalted = m_haltDSP;
+		const bool dspHalted = m_haltDSP;
 
 		resumeDSP();
 
-		// The DSP waits for a UC that falls behind, see dspHeldByGrant, but not for one that waits for it. Set once the
-		// loop waits: its condition is mostly met at once, and then nothing is locked
-		bool waits = false;
-
-		while(_continue() && !m_terminateUcThread)
+		if(!m_terminateUcThread && _continue())
 		{
-			if(!waits)
-			{
-				waits = true;
-				setUcWaitsForDsp(true);
-			}
-
-			// Spin while the audio thread is actively processing a buffer -
-			// latency here is critical because the audio callback is blocked
-			// on DSP output and any UC sleep delays DSP progress.
-			// Also spin pre-boot (m_esaiFrameIndex == 0), when nothing will
-			// ever notify m_processAudioCv.
-			if(m_processAudio.load(std::memory_order_acquire) || m_esaiFrameIndex == 0)
-			{
+			// Let the DSP advance even when it is already ahead of the cycles granted to the UC.
+			setUcWaitsForDsp(true);
+			// Keep the original boot handshake cadence until the first audio frame.
+			while(m_esaiFrameIndex == 0 && !m_terminateUcThread && _continue())
 				std::this_thread::yield();
-			}
-			else
-			{
-				// Idle between audio buffers: the DSP is blocked on its
-				// output ring being full, so the UC's wait condition can't
-				// resolve until audio processing resumes. Sleep until then.
-				std::unique_lock uLock(m_processAudioMutex);
-				m_processAudioCv.wait(uLock);
-			}
+			std::unique_lock lock(m_ucDspMutex);
+			m_ucDspChanged.wait(lock, [&]{ return m_terminateUcThread || !_continue(); });
+			lock.unlock();
+			setUcWaitsForDsp(false);
 		}
 
-		if(waits)
-			setUcWaitsForDsp(false);
-
-		if(dspHalted)
+		if(dspHalted && !m_terminateUcThread)
 			haltDSP();
+	}
+
+	void Hardware::notifyUcDspProgress()
+	{
+		// Pair a DSP state change with the UC's predicate check and sleep.
+		{
+			std::lock_guard lock(m_ucDspMutex);
+		}
+		m_ucDspChanged.notify_one();
 	}
 
 	void Hardware::requestUcTermination()
 	{
-		m_terminateUcThread = true;
+		{
+			std::lock_guard lock(m_ucDspMutex);
+			m_terminateUcThread = true;
+		}
+		m_ucDspChanged.notify_one();
 		{
 			std::lock_guard lock(m_haltDSPmutex);
 			m_ucGranting = false;
+			m_haltDSP = false;
 		}
 		m_haltDSPcv.notify_all();
-		m_processAudioCv.notify_all();
+		{
+			std::lock_guard lock(m_esaiFrameAddedMutex);
+		}
+		m_esaiFrameAddedCv.notify_one();
 	}
 
 	void Hardware::ucThreadTerminated()
@@ -150,19 +146,6 @@ namespace wLib
 		return !m_haltDSP && !dspHeldByGrant();
 	}
 
-	void Hardware::beginProcessAudio()
-	{
-		m_midiIn.refill();
-
-		m_processAudio.store(true, std::memory_order_release);
-		m_processAudioCv.notify_all();
-	}
-
-	void Hardware::endProcessAudio()
-	{
-		m_processAudio.store(false, std::memory_order_release);
-	}
-
 	void Hardware::sendMidi(const synthLib::SMidiEvent& _ev)
 	{
 		m_midiIn.push_back(_ev);
@@ -181,8 +164,6 @@ namespace wLib
 
 		if((m_esaiFrameIndex & (g_syncEsaiFrameRate-1)) == 0)
 			m_esaiFrameAddedCv.notify_one();
-
-		m_processAudioCv.notify_all();
 
 		m_requestedFramesAvailableMutex.lock();
 
@@ -229,10 +210,12 @@ namespace wLib
 		{
 			resumeDSP();
 			std::unique_lock uLock(m_esaiFrameAddedMutex);
-			m_esaiFrameAddedCv.wait(uLock, [this]{return m_esaiFrameIndex > m_lastEsaiFrameIndex;});
+			m_esaiFrameAddedCv.wait(uLock, [this]{return m_terminateUcThread || m_esaiFrameIndex != m_lastEsaiFrameIndex;});
+			if(m_terminateUcThread)
+				return;
 		}
 
-		const auto esaiFrameIndex = m_esaiFrameIndex;
+		const uint32_t esaiFrameIndex = m_esaiFrameIndex;
 
 		const auto ucClock = getUc().getSim().getSystemClockHz();
 

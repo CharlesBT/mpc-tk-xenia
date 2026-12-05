@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 
 #include "disasm.h"
 #include "dspconfig.h"
@@ -122,6 +123,8 @@ namespace dsp56k
 		RingBuffer<TWord, 32, false>				m_pendingExternalInterrupts;
 
 		std::vector<std::function<void()>>			m_customInterrupts;
+		std::atomic<bool>						m_servicingInterrupt{false};
+		std::function<void()>					m_interruptIdleCallback;
 
 		Opcodes							m_opcodes;
 
@@ -295,12 +298,16 @@ namespace dsp56k
 		void			injectExternalInterrupt			(const TWord _vba);
 		void			processExternalInterrupts		();
 
-		// Also asked from other threads. An interrupt moves from the external ring to the pending ones and from there
-		// to the processing mode, each time to the next before it leaves the previous. The mode is looked at again
-		// last: a thread that read it before the DSP took an interrupt finds both rings empty, but not the mode
+		void setInterruptIdleCallback(std::function<void()> _callback)
+		{
+			m_interruptIdleCallback = std::move(_callback);
+		}
+
+		// Also queried across threads. Publish an interrupt to the next queue or the in-service flag
+		// before clearing the previous state. The JIT's processing mode stays private to the DSP thread.
 		bool			hasPendingInterrupts			() const
 		{
-			if(m_processingMode != Default)
+			if(m_servicingInterrupt.load(std::memory_order_acquire))
 				return true;
 
 			if(!m_pendingExternalInterrupts.empty())
@@ -309,7 +316,7 @@ namespace dsp56k
 			if(!m_pendingInterrupts.empty())
 				return true;
 
-			return m_processingMode != Default;
+			return m_servicingInterrupt.load(std::memory_order_acquire);
 		}
 
 		// the queue is bounded and injectExternalInterrupt blocks when it is full, which is fatal for a
