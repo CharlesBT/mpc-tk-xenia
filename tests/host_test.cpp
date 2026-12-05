@@ -261,7 +261,14 @@ int main(int argc, char** argv)
         for (int k = 0; k < 6; k++)
         {
             const int s0 = engi(a, "bank_index") * 1000 + engi(a, "preset");
+            const int releases = g_automate[RND].load();
             a->setParameter(a, RND, 1.0f);
+            if (k == 0)
+            {
+                for (int tick = 0; tick < 50 && g_automate[RND].load() == releases; ++tick)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                CHECK(g_automate[RND].load() > releases, "RANDOM releases through the worker while audio callbacks are paused");
+            }
             settle(a, 300);
             xenia_dbg_tick(a);
             const int s1 = engi(a, "bank_index") * 1000 + engi(a, "preset");
@@ -411,6 +418,7 @@ int main(int argc, char** argv)
     CHECK(ca.size() > 600 && !std::memcmp(ca.data(), "MPCP", 4), "A saves an SDK chunk (%zu bytes)", ca.size());
     AEffect* b = open("B");
     CHECK(waitReady(b), "B ready");
+    b->setParameter(b, BANK, norm(BANK, 1));   // a change still waiting for the debounce worker
     CHECK(b->dispatcher(b, effSetChunk, 0, (VstIntPtr)ca.size(), (void*)ca.data(), 0) == 1, "B loads A's chunk");
     settle(b, 400);
     xenia_dbg_tick(b);

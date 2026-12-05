@@ -223,9 +223,14 @@ public:
         }
         const PSpec& s = g_pspecs[index];
         if (s.flags & (kUi | kReserved)) return;
+        if (loading_.load())
+        {
+            if ((s.flags & kMomentary) && !(s.flags & kTile) && plain >= 0.5f)
+                markForRelease(index);
+            return;                             // an MPC chunk is restoring values, not invoking actions
+        }
         if (s.flags & kLocal) { localChanged(index, plain); return; }
         const long long prevAt = hostAt_[index].exchange(nowMs());   // the host's previous move of it (for "a turn": see PRESET below)
-        if (loading_.load()) return;             // an MPC chunk is restoring values: the engine state follows as extra state
         if ((s.flags & kChoice) && get(kUiParam) > 0.5f)   // a pick from the open drawn list closes it
         {
             store(kUiParam, 0.0f);
@@ -239,11 +244,7 @@ public:
             engineSet(s.key, "1");               // the engine's own verbs (preset_next wraps, tiles pick, PANIC, INIT PATCH ...)
             if (s.flags & kStep) markHostMoved(s.stepTarget);
             if (s.flags & kTile) markHostMoved(index);   // the tile shows "<key>_on", read back by the worker
-            else
-            {
-                release_[index].store(true);
-                pendingRelease_.store(true);
-            }
+            else markForRelease(index);
             return;
         }
         // whole numbers and options: settle toward the move, then send
@@ -284,7 +285,8 @@ public:
         }
         if (index == 0)   // debounced (see the header comment)
         {
-            pend0Value_.store(v);
+            std::lock_guard<std::mutex> g(stateMu_);
+            pend0Value_ = v;
             pend0At_.store(nowMs());
             return;
         }
@@ -407,8 +409,11 @@ private:
     void applyState(const std::string& s)
     {
         if (!inst_ || !isState(s)) return;
+        std::lock_guard<std::mutex> g(stateMu_);
+        pend0At_.store(0);
         engineSet("state", s.c_str());
-        if (!engineReady()) { std::lock_guard<std::mutex> g(stateMu_); pendingState_ = s; }
+        if (!engineReady()) pendingState_ = s;
+        else pendingState_.clear();
         resync_.store(true);
     }
 
@@ -446,6 +451,12 @@ private:
         pendingReadback_.store(true);
     }
 
+    void markForRelease(int index)
+    {
+        release_[index].store(true);
+        pendingRelease_.store(true);
+    }
+
     void pushValue(int i, float plain)
     {
         told_[i] = plain;
@@ -470,15 +481,19 @@ private:
         if (!inst_) return;
         const long long now = nowMs();
         ++tick_;
-        const long long p0 = pend0At_.load();
-        if (p0 && (force || now - p0 >= 40))
+        if (pend0At_.load())
         {
-            pend0At_.store(0);
-            const float v = pend0Value_.load();
-            char buf[24];
-            if (engineGet(g_pspecs[0].key, buf, sizeof buf) && std::atoi(buf) != (int)std::lround(v)) sendValue(0, v);
-            told_[0] = -1.0e9f;   // read back below
-            markHostMoved(0);
+            std::lock_guard<std::mutex> g(stateMu_);
+            const long long p0 = pend0At_.load();
+            if (p0 && (force || now - p0 >= 40))
+            {
+                pend0At_.store(0);
+                const float v = pend0Value_;
+                char buf[24];
+                if (engineGet(g_pspecs[0].key, buf, sizeof buf) && std::atoi(buf) != (int)std::lround(v)) sendValue(0, v);
+                told_[0] = -1.0e9f;   // read back below
+                markHostMoved(0);
+            }
         }
         // Clear each summary flag before scanning. A host change racing the scan
         // either gets picked up now or leaves the flag set for the next tick.
@@ -673,7 +688,7 @@ private:
         if (!(g_pspecs[index].flags & kMomentary)) return;   // kb_open / fav_name: set by the plugin only
         if (plain < 0.5f) { held_[index].store(false); return; }
         if (held_[index].exchange(true)) return;
-        release_[index].store(true);   // a momentary: back to 0 on the next worker pass
+        markForRelease(index);   // a momentary: back to 0 on the next worker pass
         const long long now = nowMs();
         if (now - lastFire_[(size_t)index] < 250) return;   // the second report of one tap
         lastFire_[(size_t)index] = now;
@@ -691,7 +706,7 @@ private:
         {
             engineSet("random_sound", "1");
             for (int i = 0; i < kNumEngineParams; ++i)
-                if (!std::strcmp(g_pspecs[i].key, "preset") || !std::strcmp(g_pspecs[i].key, "bank_index")) { told_[i].store(-1.0e9f); hostMoved_[i].store(true); }
+                if (!std::strcmp(g_pspecs[i].key, "preset") || !std::strcmp(g_pspecs[i].key, "bank_index")) { told_[i].store(-1.0e9f); markHostMoved(i); }
             return;
         }
         if (index == kFavAdd)   // open the naming keyboard on the sound's name; the sound is taken now, SAVE stores it
@@ -795,7 +810,7 @@ private:
     std::atomic<bool> resync_{true}, notifyUi_{false};
     std::atomic<bool> pendingRelease_{false}, pendingReadback_{false};
     std::atomic<long long> pend0At_{0};
-    std::atomic<float> pend0Value_{0.0f};
+    float pend0Value_ = 0.0f;                 // stateMu_ protects updates with pend0At_
     std::atomic<bool>* held_ = nullptr;
     std::atomic<bool>* release_ = nullptr;
     std::atomic<bool>* hostMoved_ = nullptr;   // read this one back and tell the host on the next pass
