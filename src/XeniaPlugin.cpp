@@ -25,10 +25,14 @@
 // kept and returned from a save until the engine is ready.
 
 #include "mpc_plugin.h"
+#include "MpcBounce.h"
 
 extern "C" {
 #include "engine.h"
 extern "C" void xenia_render_float(void* inst, float* out, int frames);   // src/dsp/xenia_engine.cpp: the ring as float stereo
+extern "C" bool xenia_begin_offline(void* inst);
+extern "C" void xenia_end_offline(void* inst);
+extern "C" void xenia_render_offline(void* inst, float* out, int frames);
 }
 #include "params_gen.h"
 
@@ -54,7 +58,7 @@ extern "C" void xenia_render_float(void* inst, float* out, int frames);   // src
 #define XENIA_UID "XenA"
 #endif
 #ifndef XENIA_VERSION
-#define XENIA_VERSION 1100
+#define XENIA_VERSION 1101
 #endif
 
 #if defined(XENIA_ZIG_DSO_FINALIZE)
@@ -73,6 +77,7 @@ namespace {
 
 const int kEngineRate = 44100;
 const int kChunk = 128;
+constexpr VstIntPtr kOfflineProcessLevel = 4;
 const int kStateMax = 4096;   // the engine's state is ~650 bytes (header + 265-byte sound as hex)
 
 mpc::PluginInfo makeInfo()
@@ -165,8 +170,7 @@ public:
     void prepare(double sampleRate, int) override
     {
         step_ = sampleRate > 1000 ? (double)kEngineRate / sampleRate : 1.0;
-        frac_ = 0;
-        have_ = 0;
+        resetResampler();
     }
 
     void reset() override
@@ -179,6 +183,15 @@ public:
     void process(mpc::ProcessContext& ctx) override
     {
         if (!inst_) return;
+        const auto level = host_ && effect_ ? host_(effect_, audioMasterGetCurrentProcessLevel, 0, 0, nullptr, 0) : 0;
+        const bool offline = level == kOfflineProcessLevel ||
+            (level == 0 && bounce_.observing() && bounce_.begin(audioTime(), static_cast<int64_t>(1.e9 * ctx.numFrames * step_ / kEngineRate)));
+        if (offline && !offline_) {
+            offline_ = xenia_begin_offline(inst_);
+            if (offline_) resetResampler();
+        } else if (!offline && offline_) {
+            endOffline();
+        }
         const auto& transport = ctx.transport;
         const bool valid = transport.ppqValid && transport.tempoValid;
         // At other sample rates renderOut has already read some of the source
@@ -337,13 +350,53 @@ public:
     std::atomic<bool> loading_{false};   // set around an MPC chunk load (wrapped effSetChunk)
     void requestResync() { resync_.store(true); }
 
+    void audioLifecycle(VstInt32 opcode, VstIntPtr value)
+    {
+        switch (opcode) {
+        case effStopProcess:
+            bounce_.stop();
+            endOffline();
+            break;
+        case effSetBlockSize:
+            if (value > 0) bounce_.setBlockSize();
+            break;
+        case effStartProcess:
+            bounce_.start();
+            break;
+        case effMainsChanged:
+            if (!value) endOffline();
+            break;
+        }
+    }
+
 private:
+    static int64_t audioTime()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void resetResampler()
+    {
+        frac_ = 0;
+        have_ = srcPos_ = srcLen_ = 0;
+    }
+
+    void endOffline()
+    {
+        if (!offline_) return;
+        xenia_end_offline(inst_);
+        offline_ = false;
+        resetResampler();
+    }
+
     // 44.1 kHz engine -> host rate. At 44.1 kHz the engine renders straight into the output.
     void renderOut(float* L, float* R, int n)
     {
+        const auto render = offline_ ? &xenia_render_offline : &xenia_render_float;
         if (std::fabs(step_ - 1.0) < 1e-9)
         {
-            xenia_render_float(inst_, pcm_, n);
+            render(inst_, pcm_, n);
             for (int i = 0; i < n; ++i)
             {
                 L[i] = pcm_[2 * i];
@@ -356,7 +409,13 @@ private:
             while (have_ < 2 || frac_ >= 1.0)   // keep two source frames: [0] at frac_ = 0, [1] at 1
             {
                 if (have_ >= 2) { src_[0] = src_[2]; src_[1] = src_[3]; --have_; frac_ -= 1.0; }
-                if (srcPos_ >= srcLen_) { xenia_render_float(inst_, pcm_, kChunk); srcPos_ = 0; srcLen_ = kChunk; }
+                if (srcPos_ >= srcLen_) {
+                    // Bound offline lookahead to the current MIDI segment plus
+                    // the source frame needed by linear interpolation.
+                    srcLen_ = offline_ ? std::clamp(static_cast<int>(frac_ + (n - i - 1) * step_) + 2 - have_, 1, kChunk) : kChunk;
+                    render(inst_, pcm_, srcLen_);
+                    srcPos_ = 0;
+                }
                 src_[have_ * 2] = pcm_[srcPos_ * 2];
                 src_[have_ * 2 + 1] = pcm_[srcPos_ * 2 + 1];
                 ++srcPos_;
@@ -835,6 +894,8 @@ private:
     std::atomic<long long> ignoreProgUntil_{0};
     int lastProgram_ = 0;   // worker thread
     // audio thread: resampler
+    MpcBounce bounce_;
+    bool offline_ = false;
     double step_ = 1.0, frac_ = 0;
     int have_ = 0, srcPos_ = 0, srcLen_ = 0;
     float src_[4] = {0, 0, 0, 0};
@@ -851,6 +912,7 @@ private:
 namespace {
 VstIntPtr xeniaDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr value, void* ptr, float opt)
 {
+    if (e->object) static_cast<XeniaPlugin*>(e->object)->audioLifecycle(opcode, value);
     if (opcode == effSetChunk && e->object && ptr && value > 0)
     {
         XeniaPlugin* p = static_cast<XeniaPlugin*>(e->object);

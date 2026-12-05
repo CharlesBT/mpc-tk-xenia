@@ -1,25 +1,24 @@
 #pragma once
 
+#include "core_topology.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <mutex>
 #include <pthread.h>
 #include <sched.h>
-#include <vector>
 
 namespace fastcores {
 
 // Keep the last fast core available to the MPC audio thread. Respect the
 // affinity inherited from the host and leave homogeneous systems to Linux.
-inline std::vector<int> usable()
+inline Topology usable()
 {
     cpu_set_t allowed;
     if (sched_getaffinity(0, sizeof allowed, &allowed) != 0) return {};
 
-    std::vector<int> fast;
-    long best = 0;
-    bool mixed = false;
+    std::vector<Core> cores;
     for (int core = 0; core < CPU_SETSIZE; ++core) {
         char path[96];
         std::snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", core);
@@ -29,30 +28,18 @@ inline std::vector<int> usable()
         const bool valid = std::fscanf(file, "%ld", &freq) == 1 && freq > 0;
         std::fclose(file);
         if (!valid) return {};
-        if (best && freq != best) mixed = true;
-        if (freq > best) {
-            best = freq;
-            fast.clear();
-        }
-        if (freq == best) fast.push_back(core);
+        cores.push_back({core, freq, CPU_ISSET(core, &allowed) != 0});
     }
-    if (!mixed) return {};
-    if (fast.size() >= 3) fast.pop_back();
-    fast.erase(std::remove_if(fast.begin(), fast.end(), [&](int core) {
-        return !CPU_ISSET(core, &allowed);
-    }), fast.end());
-    return fast;
+    return classify(cores);
 }
 
 class Placement {
 public:
     Placement()
     {
-        if (cores.empty()) return;
-        cpu_set_t mask;
-        CPU_ZERO(&mask);
-        for (int core : cores) CPU_SET(core, &mask);
-        if (sched_setaffinity(0, sizeof mask, &mask) != 0) cores.clear();
+        if (topology.fast.empty()) return;
+        fastMask = makeMask(topology.fast);
+        if (sched_setaffinity(0, sizeof fastMask, &fastMask) != 0) topology.fast.clear();
     }
 
     Placement(const Placement&) = delete;
@@ -67,6 +54,7 @@ public:
 
     void assign(pthread_t dsp, pthread_t microcontroller)
     {
+        const auto& cores = topology.fast;
         if (cores.empty()) return;
         const std::lock_guard<std::mutex> lock(mutex);
         const auto best = std::min_element(cores.begin(), cores.end(), [](int a, int b) {
@@ -81,7 +69,29 @@ public:
         pin(microcontroller, cores[(slot + 2) % cores.size()]);
     }
 
+    bool canSeparateWorkers() const
+    {
+        return dspCore >= 0 && topology.canSeparateWorkers();
+    }
+
+    void startSteadyPlayback(pthread_t microcontroller) const
+    {
+        if (microcontroller == pthread_t{} || dspCore != topology.fast[1]) return;
+        // This instance would normally put its MCU on the first DSP core.
+        // Move only that worker, keeping the producer and the first MCU local.
+        const auto efficientMask = makeMask(topology.efficient);
+        pthread_setaffinity_np(microcontroller, sizeof efficientMask, &efficientMask);
+    }
+
 private:
+    static cpu_set_t makeMask(const std::vector<int>& list)
+    {
+        cpu_set_t mask;
+        CPU_ZERO(&mask);
+        for (int core : list) CPU_SET(core, &mask);
+        return mask;
+    }
+
     static bool pin(pthread_t thread, int core)
     {
         cpu_set_t mask;
@@ -92,7 +102,8 @@ private:
 
     inline static std::mutex mutex;
     inline static std::array<unsigned, CPU_SETSIZE> users{};
-    std::vector<int> cores = usable();
+    Topology topology = usable();
+    cpu_set_t fastMask{};
     int dspCore = -1;
 };
 
