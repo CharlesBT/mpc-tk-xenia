@@ -6,9 +6,9 @@ built on Akai's MPC Plugin SDK. It runs the original XT firmware on [gearmulator
 
 ![The PLAY page, Classic skin](docs/screenshots/xenia-play.png)
 
-**Status: 1.1.0 (PLAY redrawn like the XT front, named favourites, a SKIN key); tested on an MPC Live III** with a real Microwave XT ROM and 20 user sound banks: it loads, plays, browses the ROM and user banks, and every
-page, pick-list, key and both skins work. The Force and the 32-bit MPCs are not supported: the emulator's JIT has no 32-bit ARM backend. One part in Multi
-mode (the XT's power-on state): the multi, wave editor and Global menu are not exposed.
+**Version 1.1.1** updates Gearmulator, reduces DSP memory and improves two-instance playback on the MPC One Gen 2. See the [release notes](release/notes-1.1.1.md) and [hardware test record](tested.json) for the applicable devices and checks. Xenia targets 64-bit MPCs and exposes a single part in Multi mode, the XT's power-on state.
+
+The [1.2.0 candidate](docs/tests/2026-12-05-xenia-1.2.0.md) adds Pad Favourites and RELOAD, and distributes DSP workers across all fast cores allowed by the host.
 
 *Xenia is an independent project, not affiliated with or endorsed by Waldorf Music. "Microwave" and "XT" are the names of the instrument it emulates.*
 
@@ -24,14 +24,19 @@ mode (the XT's power-on state): the multi, wave editor and Global menu are not e
   ROM banks A and B (up to 64 banks of 256 sounds). The BANKS page lists ten banks a page and 30 sounds a page; BANK, PRESET and MIDI program change and bank
   select reach them too. A project saved on a user sound keeps that sound even if the bank file changes later.
 - **RANDOM** picks a random sound from every loaded bank.
+- **Tempo sync:** set **Arp Tempo** to **External** to follow the MPC transport. Xenia also accepts incoming MIDI clock when the host clock is inactive.
 - **Named favourites in MPC's PRESET list**: **+ FAV** opens an on-screen keyboard with the sound's name; edit it and SAVE to store the sound with your edits (up to 64), pick it from the PRESET list on the track or from a
-  pad, **− FAV** removes the favourite that is picked.
+  physical pad with **Pad Favourites**, **− FAV** removes the favourite that is picked, and **RELOAD** restores the selected favourite or bank sound.
 - **Projects saved with 0.1.x still load** with their sound and edits. The parameter order is unchanged, so automation and Q-Link assignments carry over;
   only BANK and PRESET now run up to 63 and 255 (for the user banks).
 
 **DSP CLOCK %** (PLAY) is how fast the emulated DSP runs: 100 is the real instrument's speed. Lower it only if the CPU can't keep up (the display shows
 dropouts and the DSP load). On a Live III the DSP thread takes about 35% of one of its eight cores at 100, with no dropouts. **GAIN %** is the output level
 (default 250; the XT's own output is quiet).
+
+### Pad Favourites
+
+Stop the transport and choose **Chromatic** in MPC Pad Perform. Set the octave so pads 1 and 2 show C0 and C#0. On Xenia's **BANKS** page, select a range under **PAD FAVOURITES**. Pads 1–16 recall the corresponding slots in that range. Empty slots leave the current sound in place. Select **OFF** to play these notes again. Xenia opens projects with Pad Favourites set to **OFF**.
 
 ![The BANKS page, Shadow Edition](docs/screenshots/xenia-banks-shadow.png)
 
