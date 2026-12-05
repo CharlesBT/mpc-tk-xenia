@@ -36,6 +36,8 @@ RANGE = {"bank_index": (0, 63), "preset": (0, 255)}
 
 APPENDED.append(("reload_patch", "RELOAD", 0, 1, 0, 4096 | 1 | 512))
 
+APPENDED.append(("pad_fav_bank", "Pad Favourites", 0, 4, 0, 4096 | 512))
+
 keys = [p["key"] for p in P]
 popups = [k[:-len("__open")] for k in LOCK[len(keys):len(keys) + 79]]
 expect = keys + [k + "__open" for k in popups] + [a[0] for a in APPENDED]
@@ -109,6 +111,7 @@ for a in APPENDED:
 out += ["static const char *const g_popups[] = {%s};" % ", ".join(json.dumps(k) for k in popups)]
 out += ["", "static const PSpec g_pspecs[] = {"] + rows + ["};",
         "static const int kNumParams = %d;" % len(LOCK),
+        "static const int kPadFavBank = %d;" % LOCK.index("pad_fav_bank"),
         "static const int kNumEngineParams = %d;   // 0 .. this - 1 are the engine's keys" % len(P),
         "static const int kUiParam = %d;            // ui_open: 0 closed, k + 1 = pick-list of g_popups[k]" % len(P),
         "static const int kNumPopups = %d;" % len(popups),

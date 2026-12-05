@@ -973,7 +973,14 @@ def banks_page(fn):
     hf2 = hf
     d.line((326, 92, 470, 92), fill=T(BLUE, TEAL), width=2)
     d.text((540, 92), "Sounds", font=hf2, fill=T(BLUE, TEAL), anchor="mm")
-    d.line((610, 92, 950, 92), fill=T(BLUE, TEAL), width=2)
+    d.text((782, 75), "PAD FAVOURITES", font=F(15), fill=T(BLUE, TEAL), anchor="mt")
+    labels = ("OFF", "1-16", "17-32", "33-48", "49-64")
+    for i, caption in enumerate(labels):
+        x, w, h = 625 + i * 63, 60, 31
+        tag = f"pad_fav_bank_{i}"
+        on = save(round_key_image(w, h, caption, True, 9, 12), tag + "_on.png")
+        off = save(round_key_image(w, h, caption, False, 9, 12), tag + "_off.png")
+        button(p.kids, "pad_fav_bank", f"{x} 90 {w} {h}", on, off, i, len(labels), tag)
     page_stepper(1112, 92, 300, 38, "patch_page_text", "patch_page_prev", "patch_page_next")
     for c in range(3):
         for r in range(10):

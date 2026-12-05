@@ -134,7 +134,10 @@ int main(int argc, char** argv)
     a->dispatcher(a, effGetEffectName, 0, 0, name, 0);
     CHECK(a->uniqueID == (VstInt32)0x58656e41, "uid XenA (%08x)", (unsigned)a->uniqueID);
     CHECK(!std::strcmp(name, XENIA_EXPECT_NAME), "name \"%s\"", name);
-    CHECK(a->numParams == 392 && idx("reload_patch") == 391, "RELOAD appended (%d)", a->numParams);
+    CHECK(a->numParams == 393 && idx("reload_patch") == 391 && idx("pad_fav_bank") == 392,
+          "393 parameters, with RELOAD and Pad Favourites appended (%d)", a->numParams);
+    CHECK(a->dispatcher(a, effCanBeAutomated, kPadFavBank, 0, nullptr, 0) == 0,
+          "Pad Favourites cannot be automated");
     CHECK(a->dispatcher(a, effGetVendorVersion, 0, 0, nullptr, 0) == 1200, "version 1200");
     {
         int bad = 0, i = 0;
@@ -326,6 +329,16 @@ int main(int argc, char** argv)
         settle(a, 200);
         a->setParameter(a, idx("reload_patch"), 0.0f);
         CHECK(engi(a, "F1Cutoff") == 21, "RELOAD restores the saved favourite's cutoff");
+        a->setParameter(a, CUT, norm(CUT, 77));
+        a->setParameter(a, kPadFavBank, norm(kPadFavBank, 1));
+        settle(a, 100);
+        run(a, 1, {{0x90, 25, 100}, {0x80, 25, 0}});
+        settle(a);
+        CHECK(engi(a, "F1Cutoff") == 77, "an empty Pad Favourites slot leaves the current edit in place");
+        run(a, 1, {{0x90, 24, 100}, {0x80, 24, 0}});
+        settle(a, 300);
+        CHECK(engi(a, "F1Cutoff") == 21, "C0 recalls Pad Favourites slot 1");
+        a->setParameter(a, kPadFavBank, 0.0f);
         a->setParameter(a, DEL, 1.0f);
         settle(a);
         a->dispatcher(a, effGetProgramNameIndexed, 1, 0, pn, 0);
