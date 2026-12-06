@@ -20,7 +20,7 @@ for l in libxenia_dsp.a xtLib/libxtLib.a wLib/libwLib.a hardwareLib/libhardwareL
          libresample/libresample.a dsp56kEmu/libdsp56kEmu.a dsp56kBase/libdsp56kBase.a asmjit/libasmjit.a vtuneSdk/libvtuneSdk.a; do libs="$libs $B/$l"; done
 T=build/test; mkdir -p "$T"
 S="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -O1 -g -std=c++17 -pthread"
-N="${XENIA_NAME:-Xenia}"
+N="${XENIA_NAME:-0-TK-XENIA}"
 g++ $S -Wall -Wextra -DXENIA_TEST -DXENIA_NAME="\"$N\"" -I"$SDK/framework" -I"$MV/wrapper" -Isrc -c src/XeniaPlugin.cpp -o "$T/plugin.o"
 g++ $S -DXENIA_EXPECT_NAME="\"$N\"" -I"$SDK/framework" -Isrc -c tests/host_test.cpp -o "$T/host_test.o"
 g++ $S -o "$T/xeniatest" "$T/plugin.o" "$T/host_test.o" -Wl,--start-group $libs -Wl,--end-group -ldl -lm

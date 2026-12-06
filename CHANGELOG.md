@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Plugin name
+
+- Set the MPC browser name to `0-TK-XENIA` in the `mpc-tk-xenia` copy. [Name and package metadata checks](docs/tests/2026-12-06-tk-plugin-name.md)
+
 [Xenia 1.2.0 candidate test results](docs/tests/README.md)
 
 ### Features

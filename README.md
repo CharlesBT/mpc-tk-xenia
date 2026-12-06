@@ -1,4 +1,6 @@
-# Xenia for MPC
+# 0-TK-XENIA for Akai MPC
+
+Repository: `mpc-tk-xenia`. Choose **0-TK-XENIA** in the MPC plugin browser after installing the matching package.
 
 An emulation of the Waldorf Microwave XT wavetable synthesizer as a VST2 instrument for **64-bit Akai MPC** standalone devices (MPC Live III and others),
 built on Akai's MPC Plugin SDK. It runs the original XT firmware on [gearmulator](https://github.com/dsp56300/gearmulator)'s 68k and DSP56300 emulators
@@ -51,14 +53,14 @@ There are two plugin formats. Use one of them, not both: they are the same plugi
 
 | Plugin format | Zip | How it is installed | Plugin folder |
 |---|---|---|---|
-| **SDK format** (MPC OS 3.10.1 or later) | `Xenia-<version>-mpc-sdk.zip` | By hand: unzip it, copy the folder `sd88me - VST - Xenia` into `VST2 Plugins` at the root of a drive the MPC can see, turn on **Preferences > Enhancements (Beta) > Enable Enhancements** and **External Plugin Support**, and restart the MPC | `VST2 Plugins/sd88me - VST - Xenia/` on that drive |
-| **Older format** (plugins listed in `MPC.settings`) | `Xenia-<version>-mpc-aarch64.zip` | With the **OpenMPC Plugin Manager**, or by hand over SSH with the zip's `install.sh` (needs root access; on a Live III add `-t /nvme/Synths`; the zip's `INSTALL.md` has the details) | `sd88me - VST - Xenia/` in the Synths folder it was installed to |
+| **SDK format** (MPC OS 3.10.1 or later) | `0-TK-XENIA-<version>-mpc-sdk.zip` | By hand: unzip it, copy the folder `sd88me - VST - 0-TK-XENIA` into `VST2 Plugins` at the root of a drive the MPC can see, turn on **Preferences > Enhancements (Beta) > Enable Enhancements** and **External Plugin Support**, and restart the MPC | `VST2 Plugins/sd88me - VST - 0-TK-XENIA/` on that drive |
+| **Older format** (plugins listed in `MPC.settings`) | `0-TK-XENIA-<version>-mpc-aarch64.zip` | With the **OpenMPC Plugin Manager**, or by hand over SSH with the zip's `install.sh` (needs root access; on a Live III add `-t /nvme/Synths`; the zip's `INSTALL.md` has the details) | `sd88me - VST - 0-TK-XENIA/` in the Synths folder it was installed to |
 
-The zips are on [Releases](https://github.com/sd88me/mpc-vst-xenia/releases).
+Build the TK archives locally with `./build-sdk.sh all` and `./tools/package.sh`.
 
 ### Adding your ROM
 Your ROM goes in the plugin folder's `xenia/roms/` (the zip already has the folder), for example
-`VST2 Plugins/sd88me - VST - Xenia/xenia/roms/`. Sound banks go in `xenia/banks/` (optional).
+`VST2 Plugins/sd88me - VST - 0-TK-XENIA/xenia/roms/`. Sound banks go in `xenia/banks/` (optional).
 
 | Plugin format | How to add your ROM |
 |---|---|
@@ -76,7 +78,7 @@ Your ROM goes in the plugin folder's `xenia/roms/` (the zip already has the fold
 
 Your favourites and your own files are kept in the plugin folder on the MPC, not in your projects (a project keeps only the sound its
 track uses). Back them up before you update the plugin or MPC OS, reset the device, or move to another MPC. These are the files to keep,
-inside the plugin folder `sd88me - VST - Xenia`:
+inside the plugin folder `sd88me - VST - 0-TK-XENIA`:
 
 | File or folder | What it holds |
 |---|---|
@@ -92,7 +94,7 @@ It is in `VST2 Plugins` on one of the MPC's drives, or in a Synths folder (`/sdc
 depending on how Xenia was installed. Over SSH (root access), this prints its path:
 
 ```bash
-ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "sd88me - VST - Xenia" 2>/dev/null'
+ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "sd88me - VST - 0-TK-XENIA" 2>/dev/null'
 ```
 
 ### Backing up
@@ -101,7 +103,7 @@ ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "sd88m
   plugin folder (the path above without its last part) in place of `<parent folder>`:
 
   ```bash
-  ssh root@<device-ip> 'cd "<parent folder>" && tar cf - "sd88me - VST - Xenia"' > xenia-backup.tar
+  ssh root@<device-ip> 'cd "<parent folder>" && tar cf - "sd88me - VST - 0-TK-XENIA"' > xenia-backup.tar
   ```
 
 ### Restoring
@@ -114,7 +116,7 @@ old folder over the new one: that would put the old version of the plugin back t
 
   ```bash
   mkdir xenia-backup && tar xf xenia-backup.tar -C xenia-backup
-  tar cf - -C "xenia-backup/sd88me - VST - Xenia" "xenia-favourites.dat" "xenia/banks" "xenia/roms" "xenia-skin.txt" | ssh root@<device-ip> 'cd "<plugin folder>" && tar xf -'
+  tar cf - -C "xenia-backup/sd88me - VST - 0-TK-XENIA" "xenia-favourites.dat" "xenia/banks" "xenia/roms" "xenia-skin.txt" | ssh root@<device-ip> 'cd "<plugin folder>" && tar xf -'
   ```
 
 Then remove Xenia from its tracks and add it again (or reopen the project), so it reads the restored files.
@@ -125,7 +127,7 @@ Xenia bundles [MPC Plugin SDK 1.1](vendor/mpc-plugin-builder-sdk/VERSION) at ups
 Set `MPC_SDK` to use another SDK 1.1 checkout. The build uses Bash, Docker (for the ARM64 cross compiler), Python 3 with Pillow,
 and a checkout of [mpc-vst-plugins](https://github.com/open-mpc/mpc-vst-plugins) (`MPC_VST`, default `~/mpc-vst-plugins`) for `wrapper/engine.h` and the Open MPC packaging tools.
 ```
-./build.sh              # the SDK plugin folder build/sdk/"sd88me - VST - Xenia" (no ROM)
+./build.sh              # the SDK plugin folder build/sdk/"sd88me - VST - 0-TK-XENIA" (no ROM)
 ./build-sdk.sh test     # the offline host test (ASan/UBSan, needs your ROM in ./roms) and the SDK's host_sim
 ./build-sdk.sh beta     # "Xenia 2 Beta" (its own uid), to install next to the release while testing
 ./release.sh            # tests, build, both release archives in dist/, and SHA256SUMS

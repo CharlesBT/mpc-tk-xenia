@@ -61,7 +61,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 if(MPC_SDK)
-  set(XENIA_NAME "Xenia" CACHE STRING "MPC plugin name")
+  set(XENIA_NAME "0-TK-XENIA" CACHE STRING "MPC plugin name")
   set(XENIA_UID "XenA" CACHE STRING "MPC plugin four-character ID")
   if(NOT XENIA_UID MATCHES "^[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]$")
     message(FATAL_ERROR "XENIA_UID must be four alphanumeric characters")

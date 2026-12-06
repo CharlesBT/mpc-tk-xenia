@@ -54,7 +54,7 @@ extern "C" void xenia_render_offline(void* inst, float* out, int frames);
 #include <vector>
 
 #ifndef XENIA_NAME
-#define XENIA_NAME "Xenia"
+#define XENIA_NAME "0-TK-XENIA"
 #endif
 #ifndef XENIA_UID
 #define XENIA_UID "XenA"
