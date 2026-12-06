@@ -1,8 +1,8 @@
 # Vendored source
 
 - `gearmulator/` (framework/{baseLib,synthLib,hardwareLib}, 3rdparty/libresample, cpu/mc68k, cpu/dsp56300/{dsp56kBase,dsp56kEmu,asmjit,vtuneSdk},
-  waldi/common/wLib, waldi/xt/xtLib): from [dsp56300/gearmulator 2.2.28](https://github.com/dsp56300/gearmulator/releases/tag/2.2.28)
-  commit `70a8632284e8602c942336a83585394fd23d870e`, with DSP56300 at `8b731966f9792789adc39fe180a8cf68508f816a`,
+  waldi/common/wLib, waldi/xt/xtLib): from [dsp56300/gearmulator 2.2.30](https://github.com/dsp56300/gearmulator/releases/tag/2.2.30)
+  commit `451e71abb1bd4c7edb35d7fc7d514456270c7218`, with DSP56300 at `8b731966f9792789adc39fe180a8cf68508f816a`,
   mc68k at `cc3693a23fde2ea97aec261198f9e6291ead5e5e` and asmjit at `3577608cab0bc509f856ebf6e41b2f9d9f71acc4`. GPL-3.0.
   Only the libraries needed by the Waldorf Microwave XT are vendored. The root `CMakeLists.txt` builds them with the MPC toolchain.
 - MPC adaptations on top of that snapshot:

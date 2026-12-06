@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Gearmulator
+
+- Update to Gearmulator 2.2.30 and carry forward the XT startup and shutdown synchronization and MPC DSP memory configuration. [Local migration checks](docs/tests/2026-12-06-gearmulator-2.2.30.md)
+
 ### Plugin name
 
 - Set the MPC browser name to `0-TK-XENIA` in the `mpc-tk-xenia` copy. [Name and package metadata checks](docs/tests/2026-12-06-tk-plugin-name.md)
