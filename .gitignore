@@ -14,3 +14,4 @@ vst/custom/
 tests/data/*.chunk
 /skins/
 tests/data/banks/
+.tmp/
