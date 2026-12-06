@@ -14,8 +14,20 @@ MPC_VST="$(cd -- "$MPC_VST" && pwd)"
 cd "$here"
 DIR="sd88me - VST - Xenia"; SRC="build/sdk/$DIR"
 [ -f "$SRC/VST/xenia-arm64.so" ] || { echo "missing $SRC: run ./build-sdk.sh first" >&2; exit 1; }
-VER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$SRC/plugin.json")
-python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m["uid"]=="XenA" and "Beta" not in m["name"] else "not the release identity")' "$SRC/plugin.json"
+VER=$(python3 - "$SRC/plugin.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+source = json.loads(Path("plugin.json").read_text(encoding="utf-8"))
+staged = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if (source.get("name"), source.get("uid")) != ("Xenia", "XenA"):
+    sys.exit("plugin.json must declare the Xenia Release identity")
+if any(staged.get(key) != source[key] for key in ("name", "uid", "version", "file64")):
+    sys.exit("staged plugin name, UID, version or binary path differs from plugin.json: rebuild Xenia Release")
+print(source["version"])
+PY
+)
 out=dist; mkdir -p "$out"
 st=build/catalog/aarch64; rm -rf "$st"; mkdir -p "$st/$DIR" "$st/extra"
 cp -r "$SRC/Plugin Skins" "$SRC/version.xml" "$st/$DIR/"

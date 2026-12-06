@@ -338,6 +338,18 @@ int main(int argc, char** argv)
         run(a, 1, {{0x90, 24, 100}, {0x80, 24, 0}});
         settle(a, 300);
         CHECK(engi(a, "F1Cutoff") == 21, "C0 recalls Pad Favourites slot 1");
+        for (const uint8_t controller : {120, 123})
+        {
+            a->setParameter(a, kPadFavBank, 0.0f);
+            a->setParameter(a, CUT, norm(CUT, 77));
+            run(a, 1, {{0x90, 24, 100}, {0xb0, controller, 0}});
+            a->setParameter(a, kPadFavBank, norm(kPadFavBank, 1));
+            settle(a, 100);
+            CHECK(engi(a, "F1Cutoff") == 77, "CC %d leaves the edited cutoff in place", controller);
+            run(a, 1, {{0x90, 24, 100}, {0x80, 24, 0}});
+            settle(a, 300);
+            CHECK(engi(a, "F1Cutoff") == 21, "C0 recalls after channel-mode CC %d", controller);
+        }
         a->setParameter(a, kPadFavBank, 0.0f);
         a->setParameter(a, DEL, 1.0f);
         settle(a);

@@ -16,12 +16,20 @@ public:
 
     MidiResult midi(const uint8_t* data, int size, bool canRecall)
     {
-        if (size != 3 || data[1] < 24 || data[1] >= 40) return MidiResult::Pass;
+        if (size != 3) return MidiResult::Pass;
         const int type = data[0] & 0xf0;
+        auto& channel = notes_[data[0] & 0x0f];
+        if (type == 0xb0 && (data[1] == 120 || data[1] == 123))
+        {
+            // These messages release notes at the synth without individual note-offs.
+            for (auto& note : channel)
+                if (note == Note::Played) note = Note::Idle;
+        }
         if (type != 0x80 && type != 0x90) return MidiResult::Pass;
+        if (data[1] < 24 || data[1] >= 40) return MidiResult::Pass;
 
         const int pad = data[1] - 24;
-        auto& note = notes_[data[0] & 0x0f][pad];
+        auto& note = channel[pad];
         if (type == 0x80 || data[2] == 0)
         {
             const bool captured = note == Note::Captured;
