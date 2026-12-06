@@ -5,7 +5,7 @@ module globals set per skin by make_tui.py (FILL, SMOKE, TRACK, TRACK_HI, SHADOW
 import math
 from PIL import Image, ImageDraw, ImageFilter
 
-FILL = (226, 52, 44)          # Classic: the XT's red; Shadow: teal
+FILL = (226, 52, 44)          # the XT's red
 FILL_RED = (255, 150, 60)
 SMOKE = (84, 86, 92)          # the XT's grey caps
 TRACK = (150, 80, 0)

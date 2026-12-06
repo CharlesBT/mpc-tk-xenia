@@ -5,9 +5,9 @@ cd "$(dirname "$0")"
 source scripts/sdk-env.sh
 
 mode="${1:-all}"
-name=0-TK-XENIA; uid=XenA; slug=xenia
-if [ "$mode" = beta ]; then name="0-TK-XENIA 2 Beta"; uid=XenB; slug=xenia2beta; fi
-folder="build/sdk/sd88me - VST - $name"
+name=XENIA; uid=XenA; slug=xenia
+if [ "$mode" = beta ]; then name="XENIA 2 Beta"; uid=XenB; slug=xenia2beta; fi
+folder="build/sdk/TK - VST - $name"
 
 case "$mode" in
   all|beta|test)

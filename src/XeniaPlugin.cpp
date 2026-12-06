@@ -1,3 +1,4 @@
+#include "TkDataLayout.h"
 // Xenia for MPC: the native front end (framework/mpc_plugin.h) around the unchanged Xenia engine (src/dsp/xenia_engine.cpp:
 // gearmulator's Microwave XT emulation on its own emulator thread, rendering 44.1 kHz int16 stereo into a ring).
 //
@@ -16,7 +17,7 @@
 //     host only re-reads a param's text when its value moves.
 //   * front-end keys (kLocal): RANDOM picks a random sound from every loaded bank (the engine's "random_sound"). Favourites are the
 //     MPC's PRESET menu (VST programs): +FAV saves the current sound with its edits (the engine state) in the first free slot, -FAV
-//     deletes the picked favourite. Program 0 is "Current sound". The slots live in <plugin folder>/xenia-favourites.dat.
+//     deletes the picked favourite. Program 0 is "Current sound". The slots live in <plugin folder>/xenia/favourites.dat.
 //   * ui_open (kUi): which drawn pick-list the skin shows; the reserved slots (kReserved) hold the 1.x popup flags' indices.
 // Parameter 0 is BANK. The host nudges parameter 0 on every prepare: a change applies only after it has held for ~40 ms.
 // State: the engine's own "state" JSON is the truth; it travels as the MPC chunk's extra state, and nothing is written to the engine
@@ -54,7 +55,7 @@ extern "C" void xenia_render_offline(void* inst, float* out, int frames);
 #include <vector>
 
 #ifndef XENIA_NAME
-#define XENIA_NAME "0-TK-XENIA"
+#define XENIA_NAME "XENIA"
 #endif
 #ifndef XENIA_UID
 #define XENIA_UID "XenA"
@@ -86,7 +87,7 @@ mpc::PluginInfo makeInfo()
 {
     mpc::PluginInfo i;
     i.name = XENIA_NAME;
-    i.vendor = "sd88me";
+    i.vendor = "TK";
     i.uniqueId = MPC_FOURCC(XENIA_UID[0], XENIA_UID[1], XENIA_UID[2], XENIA_UID[3]);
     i.version = XENIA_VERSION;
     i.isInstrument = true;
@@ -142,18 +143,17 @@ public:
         lastPos_.assign(n, -1.0f);
         textHash_.assign(n, 0u);
 
-        // Keep the installed 1.x data layout for ROMs, banks, favourites and skin selection.
+        // Keep ROMs, banks and favourites together in the plugin data folder.
         const std::string folder = mpc::pluginFolder();
         dataDir_ = folder + "/xenia";
         eng_ = mpc_engine();
         inst_ = eng_->create(dataDir_.c_str());
         addProgram("Current sound", {});
         for (int i = 0; i < kFavSlots; ++i) addProgram("--", {});
-        favFile_ = folder + "/xenia-favourites.dat";
+        const bool migrated = tk_data::migrate(folder, dataDir_, ".migrated-root-favourites",
+                                               {{"xenia-favourites.dat", "favourites.dat"}});
+        favFile_ = migrated ? dataDir_ + "/favourites.dat" : folder + "/xenia-favourites.dat";
         loadFavs();
-        skinFile_ = folder + "/xenia-skin.txt";   // the skin switch: one setting for every instance and project
-        skin_.store(readSkin());
-        store(kSkin, (float)skin_.load());
         worker_ = std::thread(&XeniaPlugin::workerMain, this);
     }
 
@@ -234,13 +234,6 @@ public:
         {
             if (!loading_.load() && std::isfinite(plain))
                 padFavourites_.setBank(static_cast<int>(std::lround(std::clamp(plain, 0.0f, 4.0f))));
-            return;
-        }
-        if (index == kSkin)                      // global, not part of a project: a project load leaves it alone (the worker re-asserts it)
-        {
-            const int v = plain >= 0.5f ? 1 : 0;
-            std::lock_guard<std::mutex> g(skinMu_);
-            if (!loading_.load() && v != skin_.load()) { skin_.store(v); skinDirty_.store(true); }
             return;
         }
         const PSpec& s = g_pspecs[index];
@@ -328,7 +321,6 @@ public:
         if (index < 0 || index >= kNumParams) return false;
         const PSpec& s = g_pspecs[index];
         char buf[128];
-        if (index == kSkin) { out = plain >= 0.5f ? "Shadow Edition" : "Classic"; return true; }
         if (index == kFavName) { std::lock_guard<std::mutex> g(kbMu_); out = kbName_ + "_"; return true; }
         if (s.flags & kText) { out = engineGet(s.key, buf, sizeof buf) ? buf : ""; return true; }   // readouts and tile names
         if (s.flags & (kMomentary | kUi | kReserved)) { out = ""; return true; }
@@ -608,12 +600,6 @@ private:
             }
         }
         if (favDirty_.exchange(false)) { saveFavs(); wantDisplay_ = true; }   // new names in the PRESET menu
-        {
-            std::lock_guard<std::mutex> g(skinMu_);
-            if (skinDirty_.exchange(false)) writeSkin(skin_.load());
-            else if (tick_ % 100 == 0) skin_.store(readSkin());                // another instance switched it (about once a second)
-        }
-        if (std::lround(get(kSkin)) != skin_.load()) pushValue(kSkin, (float)skin_.load());
         if (notifyUi_.exchange(false)) { t_pushing = kUiParam; notifyHostParameterChanged(kUiParam); t_pushing = -1; }
         const bool resync = resync_.exchange(false);
         if (resync)
@@ -695,21 +681,6 @@ private:
             lastDisplay_ = now;
             requestDisplayUpdate();
         }
-    }
-
-    // ---- skin switch (kLocal, global): "classic" or "shadow" in <plugin folder>/xenia-skin.txt ------------------------------------
-    int readSkin() const
-    {
-        std::ifstream f(skinFile_);
-        std::string w;
-        return (f >> w && w == "shadow") ? 1 : 0;
-    }
-
-    void writeSkin(int v) const   // worker thread (.tmp + rename)
-    {
-        const std::string tmp = skinFile_ + ".tmp";
-        { std::ofstream f(tmp, std::ios::trunc); if (!f) return; f << (v ? "shadow" : "classic") << "\n"; }
-        std::rename(tmp.c_str(), skinFile_.c_str());
     }
 
     // ---- favourites, random (kLocal) --------------------------------------------------------------------------------------------
@@ -973,10 +944,6 @@ private:
     std::vector<long long> lastFire_ = std::vector<long long>(kNumParams, 0);
     std::vector<Fav> favs_;
     std::atomic<bool> favDirty_{false};
-    std::string skinFile_;
-    std::atomic<int> skin_{0};
-    std::atomic<bool> skinDirty_{false};
-    std::mutex skinMu_;
     std::atomic<long long> ignoreProgUntil_{0};
     PadFavourites padFavourites_;
     std::mutex padRecallMu_; // Serialize pad recall with project restoration.

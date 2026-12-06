@@ -21,8 +21,8 @@ APPENDED = [                     # (key, name, min, max, default, flags) appende
     ("bank_page_prev", "Bank Page -", 0, 1, 0, 1 | 512),
     ("bank_page_next", "Bank Page +", 0, 1, 0, 1 | 512),
     ("bank_page_text", "Bank Page", 0, 1023, 0, 2 | 512),
-    # skin switch (2026-11-13): 0 Classic, 1 Shadow Edition. kLocal: one setting for the whole MPC (<plugin folder>/xenia-skin.txt)
-    ("skin", "Skin", 0, 1, 0, 4096 | 512),
+    # Keep retired controls at their published indices for project compatibility.
+    ("skin", "Reserved", 0, 1, 0, 32 | 512),
     # the naming keyboard for +FAV (Vavra's / Profit-5's, 2026-11-15): the typed name (a text readout), the keyboard's visibility, its keys
     ("fav_name", "Favourite Name", 0, 1023, 0, 2 | 4096 | 512),
     ("kb_open", "Keyboard", 0, 1, 0, 16 | 4096 | 512),
@@ -116,7 +116,6 @@ out += ["", "static const PSpec g_pspecs[] = {"] + rows + ["};",
         "static const int kUiParam = %d;            // ui_open: 0 closed, k + 1 = pick-list of g_popups[k]" % len(P),
         "static const int kNumPopups = %d;" % len(popups),
         "static const int kFavAdd = %d, kFavDel = %d, kRandom = %d, kFavSlots = 64;" % (len(keys) + 79, len(keys) + 80, len(keys) + 81),
-        "static const int kSkin = %d;               // the skin switch (kLocal, global)" % LOCK.index("skin"),
         "static const int kFavName = %d, kKbOpen = %d, kKbFirst = %d, kKbCount = %d;" % (LOCK.index("fav_name"), LOCK.index("kb_open"),
                                                                                       LOCK.index("kb_1"), len(KB_CHARS) + 5),
         "static const char kKbChars[] = %s;   // the character keys from kKbFirst, then space, delete, shift, cancel, save" % json.dumps(KB_CHARS),

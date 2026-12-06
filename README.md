@@ -1,6 +1,8 @@
-# 0-TK-XENIA for Akai MPC
+# XENIA for Akai MPC
 
-Repository: `mpc-tk-xenia`. Choose **0-TK-XENIA** in the MPC plugin browser after installing the matching package.
+Repository: `mpc-tk-xenia`. Choose **XENIA** in the MPC plugin browser after installing the matching package.
+
+To upgrade a manual SDK installation from sd88me - VST - 0-TK-XENIA, back up that folder outside VST2 Plugins, install TK - VST - XENIA, and copy your user data to the corresponding location in the new folder before restarting MPC.
 
 An emulation of the Waldorf Microwave XT wavetable synthesizer as a VST2 instrument for **64-bit Akai MPC** standalone devices (MPC Live III and others),
 built on Akai's MPC Plugin SDK. It runs the original XT firmware on [gearmulator](https://github.com/dsp56300/gearmulator)'s 68k and DSP56300 emulators
@@ -20,8 +22,7 @@ The [1.2.0 candidate](docs/tests/2026-12-05-xenia-1.2.0.md) adds Pad Favourites 
 - **PLAY like the XT's front**: an LCD in the teal ellipse (engine status and DSP load; the sound and its bank, which the data wheel steps; the sources of
   Play 1-4, each over its knob: tap one to pick another), the red data dial that steps the sound, big Play 1-4 knobs on leader lines, the keys beside the
   dial, then Voice, Effect and Output.
-- **Two skins**, switched with the **SKIN** key on PLAY: **Classic**, the orange XT panel with its red rings, red value rings and red Cutoff and Wavetable
-  knobs, and the **Shadow Edition**, the black panel with teal print and teal value rings. The choice applies to every Xenia on the MPC and stays until you switch again.
+- **Classic skin** with the orange XT panel, red value rings and red Cutoff and Wavetable knobs.
 - **Your own sound banks**: every Microwave XT SysEx dump (`.syx`, or a `.mid` that carries one) in the plugin folder's `xenia/banks/` becomes a bank after
   ROM banks A and B (up to 64 banks of 256 sounds). The BANKS page lists ten banks a page and 30 sounds a page; BANK, PRESET and MIDI program change and bank
   select reach them too. A project saved on a user sound keeps that sound even if the bank file changes later.
@@ -40,7 +41,6 @@ dropouts and the DSP load). On a Live III the DSP thread takes about 35% of one 
 
 Stop the transport and choose **Chromatic** in MPC Pad Perform. Set the octave so pads 1 and 2 show C0 and C#0. On Xenia's **BANKS** page, select a range under **PAD FAVOURITES**. Pads 1–16 recall the corresponding slots in that range. Empty slots leave the current sound in place. Select **OFF** to play these notes again. Xenia opens projects with Pad Favourites set to **OFF**.
 
-![The BANKS page, Shadow Edition](docs/screenshots/xenia-banks-shadow.png)
 
 ## You need your own ROM
 No ROM is included, and none may be shared. Put your own Microwave II or XT firmware in `xenia/roms/` inside the plugin folder: the 256 kB `.bin` image
@@ -53,14 +53,14 @@ There are two plugin formats. Use one of them, not both: they are the same plugi
 
 | Plugin format | Zip | How it is installed | Plugin folder |
 |---|---|---|---|
-| **SDK format** (MPC OS 3.10.1 or later) | `0-TK-XENIA-<version>-mpc-sdk.zip` | By hand: unzip it, copy the folder `sd88me - VST - 0-TK-XENIA` into `VST2 Plugins` at the root of a drive the MPC can see, turn on **Preferences > Enhancements (Beta) > Enable Enhancements** and **External Plugin Support**, and restart the MPC | `VST2 Plugins/sd88me - VST - 0-TK-XENIA/` on that drive |
-| **Older format** (plugins listed in `MPC.settings`) | `0-TK-XENIA-<version>-mpc-aarch64.zip` | With the **OpenMPC Plugin Manager**, or by hand over SSH with the zip's `install.sh` (needs root access; on a Live III add `-t /nvme/Synths`; the zip's `INSTALL.md` has the details) | `sd88me - VST - 0-TK-XENIA/` in the Synths folder it was installed to |
+| **SDK format** (MPC OS 3.10.1 or later) | `0-TK-XENIA-<version>-mpc-sdk.zip` | By hand: unzip it, copy the folder `TK - VST - XENIA` into `VST2 Plugins` at the root of a drive the MPC can see, turn on **Preferences > Enhancements (Beta) > Enable Enhancements** and **External Plugin Support**, and restart the MPC | `VST2 Plugins/TK - VST - XENIA/` on that drive |
+| **Older format** (plugins listed in `MPC.settings`) | `0-TK-XENIA-<version>-mpc-aarch64.zip` | With the **OpenMPC Plugin Manager**, or by hand over SSH with the zip's `install.sh` (needs root access; on a Live III add `-t /nvme/Synths`; the zip's `INSTALL.md` has the details) | `TK - VST - XENIA/` in the Synths folder it was installed to |
 
 Build the TK archives locally with `./build-sdk.sh all` and `./tools/package.sh`.
 
 ### Adding your ROM
 Your ROM goes in the plugin folder's `xenia/roms/` (the zip already has the folder), for example
-`VST2 Plugins/sd88me - VST - 0-TK-XENIA/xenia/roms/`. Sound banks go in `xenia/banks/` (optional).
+`VST2 Plugins/TK - VST - XENIA/xenia/roms/`. Sound banks go in `xenia/banks/` (optional).
 
 | Plugin format | How to add your ROM |
 |---|---|
@@ -69,8 +69,12 @@ Your ROM goes in the plugin folder's `xenia/roms/` (the zip already has the fold
 | Older format, with `install.sh` | By hand: with `scp`, over USB, or with the MPC's file browser. |
 
 ### Upgrading
-- **SDK format:** copy the new folder over the old one (merge it, don't delete the old folder first) so your ROM and your sound banks, favourites and skin choice stay.
-- **Older format:** the OpenMPC Plugin Manager and `install.sh` upgrade in place and keep your ROM and your sound banks, favourites and skin choice.
+
+For a manual SDK upgrade, back up the installed folder outside `VST2 Plugins`. Replace the old `Plugin Skins` directory with the one from the new package so retired artwork is removed. Remove the obsolete skin preference file from the active installation.
+
+On first load, the plugin copies `xenia-favourites.dat` into `xenia/favourites.dat` and preserves the original.
+- **SDK format:** merge the new package into the backed-up installation to keep your ROM, sound banks and favourites.
+- **Older format:** the OpenMPC Plugin Manager and `install.sh` upgrade in place and keep your ROM and your sound banks, favourites.
 
 ![The OSC page, Classic skin](docs/screenshots/xenia-osc.png)
 
@@ -78,14 +82,13 @@ Your ROM goes in the plugin folder's `xenia/roms/` (the zip already has the fold
 
 Your favourites and your own files are kept in the plugin folder on the MPC, not in your projects (a project keeps only the sound its
 track uses). Back them up before you update the plugin or MPC OS, reset the device, or move to another MPC. These are the files to keep,
-inside the plugin folder `sd88me - VST - 0-TK-XENIA`:
+inside the plugin folder `TK - VST - XENIA`:
 
 | File or folder | What it holds |
 |---|---|
-| `xenia-favourites.dat` | your favourites (+FAV) |
+| `xenia/favourites.dat` | your favourites (+FAV) |
 | `xenia/banks/` | your sound banks |
 | `xenia/roms/` | your ROM |
-| `xenia-skin.txt` | your skin choice |
 
 Your ROMs are yours to keep with your backup, but don't share them.
 
@@ -94,7 +97,7 @@ It is in `VST2 Plugins` on one of the MPC's drives, or in a Synths folder (`/sdc
 depending on how Xenia was installed. Over SSH (root access), this prints its path:
 
 ```bash
-ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "sd88me - VST - 0-TK-XENIA" 2>/dev/null'
+ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "TK - VST - XENIA" 2>/dev/null'
 ```
 
 ### Backing up
@@ -103,7 +106,7 @@ ssh root@<device-ip> 'find /sdcard /nvme /media -maxdepth 3 -type d -name "sd88m
   plugin folder (the path above without its last part) in place of `<parent folder>`:
 
   ```bash
-  ssh root@<device-ip> 'cd "<parent folder>" && tar cf - "sd88me - VST - 0-TK-XENIA"' > xenia-backup.tar
+  ssh root@<device-ip> 'cd "<parent folder>" && tar cf - "TK - VST - XENIA"' > xenia-backup.tar
   ```
 
 ### Restoring
@@ -116,7 +119,7 @@ old folder over the new one: that would put the old version of the plugin back t
 
   ```bash
   mkdir xenia-backup && tar xf xenia-backup.tar -C xenia-backup
-  tar cf - -C "xenia-backup/sd88me - VST - 0-TK-XENIA" "xenia-favourites.dat" "xenia/banks" "xenia/roms" "xenia-skin.txt" | ssh root@<device-ip> 'cd "<plugin folder>" && tar xf -'
+  tar cf - -C "xenia-backup/TK - VST - XENIA" "xenia/favourites.dat" "xenia/banks" "xenia/roms" | ssh root@<device-ip> 'cd "<plugin folder>" && tar xf -'
   ```
 
 Then remove Xenia from its tracks and add it again (or reopen the project), so it reads the restored files.
@@ -127,24 +130,23 @@ Xenia bundles [MPC Plugin SDK 1.1](vendor/mpc-plugin-builder-sdk/VERSION) at ups
 Set `MPC_SDK` to use another SDK 1.1 checkout. The build uses Bash, Docker (for the ARM64 cross compiler), Python 3 with Pillow,
 and a checkout of [mpc-vst-plugins](https://github.com/open-mpc/mpc-vst-plugins) (`MPC_VST`, default `~/mpc-vst-plugins`) for `wrapper/engine.h` and the Open MPC packaging tools.
 ```
-./build.sh              # the SDK plugin folder build/sdk/"sd88me - VST - 0-TK-XENIA" (no ROM)
+./build.sh              # the SDK plugin folder build/sdk/"TK - VST - XENIA" (no ROM)
 ./build-sdk.sh test     # the offline host test (ASan/UBSan, needs your ROM in ./roms) and the SDK's host_sim
 ./build-sdk.sh beta     # "Xenia 2 Beta" (its own uid), to install next to the release while testing
 ./release.sh            # tests, build, both release archives in dist/, and SHA256SUMS
 tools/make_tui.py --preview   # the skin, and drawings of every page in docs/skin-preview/
 ```
 `./build-sdk.sh package path/to/xenia.so` stages and validates an ARM64 release binary built with the CMake `xenia_sdk` target.
-The validator checks the advertised `file64` target, the ELF ABI, and both skin themes. Xenia requires ARM64 for its JIT.
+The validator checks the advertised `file64` target, the ELF ABI, and the Classic skin. Xenia requires ARM64 for its JIT.
 `./build.sh legacy` builds the historical wrapper when needed.
 
 `tests/host_test.cpp` drives the plugin as an MPC would: identity and parameter order, sound, every kind of parameter, RANDOM, favourites, user banks, the
-skin switch, a state round trip, a project chunk saved by 0.1.2 (`tests/make_legacy_chunk.sh` builds 0.1.2 to make it) and a 48 kHz host.
+a state round trip, a project chunk saved by 0.1.2 (`tests/make_legacy_chunk.sh` builds 0.1.2 to make it) and a 48 kHz host.
 
 ## How it is put together
 `src/gearmulator/` is the vendored XT emulation (xtLib, wLib), the 68k and DSP56300 emulators and the JIT; `src/dsp/xenia_engine.cpp` runs `xt::Device` on a
 thread of MPC's own process, reads the user banks and caches the ROM's sound names. `src/XeniaPlugin.cpp` is the plugin on the SDK's `mpc::Plugin`: the
-parameter table (`tools/gen_sdk_params.py` from `params.lock`, whose order is frozen and only ever appended to), the saved state, favourites and the skin
-switch. `tools/make_tui.py` draws both skins from the 1.x page art into one `TUI.json`. Details: `docs/PLAN-SDK-PORT.md`, `src/VENDORED.md`,
+parameter table (`tools/gen_sdk_params.py` from `params.lock`, whose order is frozen and only ever appended to), the saved state and favourites. `tools/make_tui.py` draws the Classic skin from the 1.x page art into one `TUI.json`. Details: `docs/PLAN-SDK-PORT.md`, `src/VENDORED.md`,
 `docs/DEVELOPMENT.md`.
 
 ## Credits and licences

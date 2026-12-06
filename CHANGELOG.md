@@ -6,6 +6,14 @@
 
 - Update to Gearmulator 2.2.30 and carry forward the XT startup and shutdown synchronization and MPC DSP memory configuration. [Local migration checks](docs/tests/2026-12-06-gearmulator-2.2.30.md)
 
+- Keep Classic and remove the SKIN command, Shadow Edition and its resources. Reserve the retired parameter slot. [Single-skin checks](docs/tests/2026-12-06-tk-single-skin.md)
+
+### MPC installation folder
+
+- Store favourites with ROMs and banks in xenia/ and recover the old xenia-favourites.dat. [Data upgrade checks](docs/tests/2026-12-06-tk-data-layout.md)
+
+- Use TK - VST - XENIA for the SDK package. The MPC browser displays XENIA by TK. The VST identifier stays the same.
+
 ### Plugin name
 
 - Set the MPC browser name to `0-TK-XENIA` in the `mpc-tk-xenia` copy. [Name and package metadata checks](docs/tests/2026-12-06-tk-plugin-name.md)

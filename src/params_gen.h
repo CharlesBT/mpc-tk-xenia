@@ -456,7 +456,7 @@ static const PSpec g_pspecs[] = {
     {"bank_page_prev", "Bank Page -", 0.0f, 1.0f, 0.0f, 513, nullptr, 0, -1, 0.0f},
     {"bank_page_next", "Bank Page +", 0.0f, 1.0f, 0.0f, 513, nullptr, 0, -1, 0.0f},
     {"bank_page_text", "Bank Page", 0.0f, 1023.0f, 0.0f, 514, nullptr, 0, -1, 0.0f},
-    {"skin", "Skin", 0.0f, 1.0f, 0.0f, 4608, nullptr, 0, -1, 0.0f},
+    {"skin", "Reserved", 0.0f, 1.0f, 0.0f, 544, nullptr, 0, -1, 0.0f},
     {"fav_name", "Favourite Name", 0.0f, 1023.0f, 0.0f, 4610, nullptr, 0, -1, 0.0f},
     {"kb_open", "Keyboard", 0.0f, 1.0f, 0.0f, 4624, nullptr, 0, -1, 0.0f},
     {"kb_1", "Key 1", 0.0f, 1.0f, 0.0f, 4609, nullptr, 0, -1, 0.0f},
@@ -510,7 +510,6 @@ static const int kNumEngineParams = 253;   // 0 .. this - 1 are the engine's key
 static const int kUiParam = 253;            // ui_open: 0 closed, k + 1 = pick-list of g_popups[k]
 static const int kNumPopups = 79;
 static const int kFavAdd = 332, kFavDel = 333, kRandom = 334, kFavSlots = 64;
-static const int kSkin = 346;               // the skin switch (kLocal, global)
 static const int kFavName = 347, kKbOpen = 348, kKbFirst = 349, kKbCount = 42;
 static const char kKbChars[] = "1234567890QWERTYUIOPASDFGHJKLZXCVBNM-";   // the character keys from kKbFirst, then space, delete, shift, cancel, save
 static const int kFavNameMax = 20;

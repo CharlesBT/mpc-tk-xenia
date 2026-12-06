@@ -39,12 +39,8 @@ def P(key):
 
 # ---- colours: the 1.x skin's (vst/layout.conf theme_*, tools/make_skin.py) ------------------------------------------------
 INK = (38, 22, 6)
-THEME = "classic"             # the pass being built: "classic" (the orange 1.x panel) or "shadow" (the Shadow Edition: black panel, teal print)
-TEAL = (46, 176, 184)         # the Shadow Edition's print
 
 
-def T(classic, shadow):
-    return shadow if THEME == "shadow" else classic
 BLUE = (22, 118, 178)
 BLUE_HI = (59, 155, 216)
 LCD = (182, 206, 72)          # every LCD-style field in the classic yellow-green backlit LCD, dark characters
@@ -120,7 +116,7 @@ def image(name, b, file="", colour="0"):
 
 
 def label(b, key, h=20, colour=None, just="horizontallyCentred verticallyCentred", style="SemiBold"):
-    colour = colour or T("ff26160a", "ffdcdcd6")   # value print on the panel: dark on orange, light grey on black
+    colour = colour or "ff26160a"
     return entry("label", "Label", {"version": 1, "textStyle": text_style(h, colour, just, style), "type": "Value", "handleName": "Data"}, b, P(key))
 
 
@@ -161,9 +157,8 @@ def definitions():
         ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
         ("showMinusSign", True), ("handleName", "Data")), "0 0 1280 800", focus="Yes")], ignore=True)
     out = [{"key": "xknob", "value": knob}, {"key": "xknob_red", "value": knob_def("knob_xt_red.png")}, {"key": "knob overlay", "value": knob_overlay},
-           {"key": "dk_xknob", "value": knob_def("dk_knob_xt.png")}, {"key": "xdial", "value": knob_def("dial_xt.png", DIAL, DIAL_FRAMES)},
-           {"key": "dk_xdial", "value": knob_def("dk_dial_xt.png", DIAL, DIAL_FRAMES)},
-           {"key": "xknob_big", "value": knob_def("knob_xt_big.png", BIG)}, {"key": "dk_xknob_big", "value": knob_def("dk_knob_xt_big.png", BIG)}]
+           {"key": "xdial", "value": knob_def("dial_xt.png", DIAL, DIAL_FRAMES)},
+           {"key": "xknob_big", "value": knob_def("knob_xt_big.png", BIG)}]
     # LCD fields: an invisible value slider over the live bank / sound name, so the data wheel, a Q-Link or a drag steps it
     for w, h in sorted(FIELDS):
         out.append({"key": "lcdfield%dx%d" % (w, h), "value": component([
@@ -189,8 +184,6 @@ def F(size, path=None):
 
 
 def save(im, name):
-    if THEME == "shadow":
-        name = "dk_" + name    # the Shadow pass's own copy of every image it makes
     im.save(os.path.join(OUT, name))
     return name
 
@@ -226,7 +219,7 @@ def toggle_image(lit):
     w, h = 56, 30
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 0, w - 1, h - 1), h // 2, fill=DARK, outline=T((12, 14, 8), (110, 112, 112)), width=2)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), h // 2, fill=DARK, outline=(12, 14, 8), width=2)
     cx = w - h // 2 if lit else h // 2
     d.ellipse((cx - 10, h // 2 - 10, cx + 10, h // 2 + 10), fill=BLUE_HI if lit else (108, 100, 112))
     return im
@@ -292,15 +285,13 @@ def save_knob_strip(strip, count, filename):
 
 
 def knob_strip():
-    """The knobs (tools/xenia_knobs.py: Vavra's cone, plain, with a value fill ring) and PLAY's red data dial, for the pass's skin:
-    Classic fills red (and the XT's red caps, Cutoff and Wavetable, get a red top), the Shadow Edition fills teal."""
-    K.FILL = T((226, 52, 44), TEAL)
-    K.TRACK, K.TRACK_HI, K.SHADOW = T(((150, 70, 0), (255, 196, 110), (90, 40, 0)), ((14, 14, 16), (90, 96, 100), (0, 0, 0)))
+    """Draw the XT knobs and the red data dial used on PLAY."""
+    K.FILL = (226, 52, 44)
+    K.TRACK, K.TRACK_HI, K.SHADOW = ((150, 70, 0), (255, 196, 110), (90, 40, 0))
     save_knob_strip(K.knob_strip(KNOB, frames=KNOB_FRAMES), KNOB_FRAMES, "knob_xt.png")
     save_knob_strip(K.knob_strip(BIG, frames=KNOB_FRAMES), KNOB_FRAMES, "knob_xt_big.png")
-    if THEME == "classic":
-        K.FILL_RED = (255, 196, 60)
-        save_knob_strip(K.knob_strip(KNOB, frames=KNOB_FRAMES, red=True), KNOB_FRAMES, "knob_xt_red.png")
+    K.FILL_RED = (255, 196, 60)
+    save_knob_strip(K.knob_strip(KNOB, frames=KNOB_FRAMES, red=True), KNOB_FRAMES, "knob_xt_red.png")
     save_knob_strip(K.dial_strip(DIAL, frames=DIAL_FRAMES), DIAL_FRAMES, "dial_xt.png")
 
 
@@ -355,7 +346,7 @@ def round_key_image(w, h, caption, lit, r, size):
     lines = caption.split("\n")
     for i, ln in enumerate(lines):         # one caption line, or two (SHADOW / EDITION) stacked under the cap
         ImageDraw.Draw(im).text((w // 2, h - size // 2 - 2 - (len(lines) - 1 - i) * (size + 1)), ln, font=F(size),
-                                fill=T(INK, (220, 220, 214)) + (255,), anchor="mm")
+                                fill=INK + (255,), anchor="mm")
     return im
 
 
@@ -382,13 +373,13 @@ def pick_panel(key, opts):
     rows = -(-len(opts) // cols)
     cw = 260 if cols == 1 else min(236, (1240 - 16) // cols - gap)
     pw, ph = cols * (cw + gap) + gap + 12, hdr + rows * (ch + gap) + gap + 10
-    ck = T("list", "dklist") + "_%d_%s" % (len(opts), hashlib.md5("|".join(opts).encode()).hexdigest()[:8])
+    ck = "list" + "_%d_%s" % (len(opts), hashlib.md5("|".join(opts).encode()).hexdigest()[:8])
     if ck not in PICK_DEFS:
         im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, pw - 1, ph - 1), 8, fill=T((96, 100, 176), (60, 104, 122)))     # the lens glass of the skin: a thin rim,
-        d.rounded_rectangle((2, 2, pw - 3, ph - 3), 7, fill=T((160, 166, 240), (142, 198, 214)))  # periwinkle (Classic) / cyan (Shadow)
-        d.text((16, hdr // 2 + 1), "SELECT", font=F(19, os.path.join(LIB, "LiberationSans-BoldItalic.ttf")), fill=T((30, 32, 84), (16, 52, 66)), anchor="lm")
+        d.rounded_rectangle((0, 0, pw - 1, ph - 1), 8, fill=(96, 100, 176))     # the lens glass of the skin: a thin rim,
+        d.rounded_rectangle((2, 2, pw - 3, ph - 3), 7, fill=(160, 166, 240))
+        d.text((16, hdr // 2 + 1), "SELECT", font=F(19, os.path.join(LIB, "LiberationSans-BoldItalic.ttf")), fill=(30, 32, 84), anchor="lm")
         kids = [entry("panel", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": save(im, ck + "_bg.png")}, "0 0 %d %d" % (pw, ph))]
         size = 16 if cw >= 200 else 14
         for i, o in enumerate(opts):
@@ -432,7 +423,7 @@ def parse_layout():
     return tabs, order
 
 
-RED_KNOBS = {"F1Cutoff", "Wave"}   # red caps on the Classic panel, as on the hardware (the Shadow Edition keeps them black)
+RED_KNOBS = {"F1Cutoff", "Wave"}
 EXTRA_KNOBS = {"OSC": [("Wave", 584, 456)]}   # Wavetable is a pick-list in 1.x: a knob beside it turns through the tables
 
 # PLAY, laid out like the XT's front (2026-11-15): the LCD in the teal ellipse, the red data dial at its end, Play 1-4 under the LCD on
@@ -445,7 +436,7 @@ PLAY_POS = {"play_v1": (208, 318), "play_v2": (358, 318), "play_v3": (508, 318),
 PLAY_CAPS = {"AllocationMode": "Alloc", "Assignment": "Assign", "Detune": "Detune", "EffectType": "Type", "EffectParamA": "Param A",
              "EffectParamB": "Param B", "EffectParamC": "Param C", "ChorusEnabled": "Chorus", "AmpVolume": "Volume", "Pan": "Pan",
              "gain": "Gain %", "dsp_clock": "DSP Clock"}
-PLAY_KEYS = [("random_patch", "RANDOM"), ("all_notes_off", "PANIC"), ("fav_add", "+ FAV"), ("init_patch", "INIT"), ("fav_del", "- FAV"), ("skin", "SKIN"), ("reload_patch", "RELOAD")]
+PLAY_KEYS = [("random_patch", "RANDOM"), ("all_notes_off", "PANIC"), ("fav_add", "+ FAV"), ("init_patch", "INIT"), ("fav_del", "- FAV")]
 LCD_X0, LCD_X1, LCD_Y0, LCD_Y1 = 133, 733, 54, 192     # centred in the ellipse (14..232)
 
 
@@ -477,7 +468,7 @@ def layout_tab(name, fn, spec):
                 continue              # in the display / the key block (play_display)
             cx, cy = PLAY_POS[key]
             if key in PLAY_CAPS:
-                d.text((cx, cy - (52 if kind == "knob" else 34)), PLAY_CAPS[key], font=F(19, TIT_B), fill=T(INK, (220, 220, 214)), anchor="mm")
+                d.text((cx, cy - (52 if kind == "knob" else 34)), PLAY_CAPS[key], font=F(19, TIT_B), fill=INK, anchor="mm")
         if kind == "popup":
             w, h = int(a["w"]), max(int(a["h"]), 36)
             if name == "PLAY":
@@ -500,7 +491,7 @@ def layout_tab(name, fn, spec):
             pos[key] = (cx, cy)
             big = name == "PLAY" and key.startswith("play_v")
             n = BIG if big else KNOB
-            kids.append(entry(key, T("xknob_big", "dk_xknob_big") if big else knob_type(key), {"version": 1, "handleName": "Data"},
+            kids.append(entry(key, "xknob_big" if big else knob_type(key), {"version": 1, "handleName": "Data"},
                               "%d %d %d %d" % (cx - n // 2, cy - n // 2, n, n), remap=P(key), focus="Yes"))
             kids.append(label("%d %d 120 28" % (cx - 60, cy + n // 2 - (8 if big else -8)), key, 23 if big else 21))
         elif kind == "toggle":
@@ -541,23 +532,23 @@ def play_art(art):
     d = ImageDraw.Draw(art)
     S = 4
     big = Image.new("RGBA", (880 * S, 240 * S), (0, 0, 0, 0))
-    ImageDraw.Draw(big).ellipse((6 * S, 14 * S, 860 * S, 232 * S), fill=T((48, 150, 168), (34, 108, 116)) + (255,))
+    ImageDraw.Draw(big).ellipse((6 * S, 14 * S, 860 * S, 232 * S), fill=(48, 150, 168) + (255,))
     art.paste(big.resize((880, 240), Image.LANCZOS), (0, 0), big.resize((880, 240), Image.LANCZOS))
     d = ImageDraw.Draw(art)
     d.rounded_rectangle((LCD_X0 - 7, LCD_Y0 - 7, LCD_X1 + 7, LCD_Y1 + 7), 6, fill=(40, 44, 30))
     display(d, LCD_X0, LCD_Y0, LCD_X1, LCD_Y1)
     d.line((LCD_X0 + 6, LCD_Y0 + 28, LCD_X1 - 6, LCD_Y0 + 28), fill=(120, 140, 40), width=1)
-    lead = T((30, 110, 128), (24, 80, 88))
+    lead = (30, 110, 128)
     for k in ("play_v1", "play_v2", "play_v3", "play_v4"):
         x, y = PLAY_POS[k]
         d.line((x, LCD_Y1 + 7, x, y - BIG // 2 + 8), fill=lead, width=3)
-    blue = T(BLUE, TEAL)
+    blue = BLUE
     for x0, x1, y, title in ((880, 1260, 296, "Voice"), (20, 620, 456, "Effect"), (660, 1260, 456, "Output")):
         d.line((x0, y, x1, y), fill=blue, width=2)
         f = F(21, TIT_B)
         w = f.getlength(title) + 18
         c = (x0 + x1) // 2
-        d.rectangle((c - w / 2, y - 14, c + w / 2, y + 14), fill=T((255, 142, 10), (50, 51, 53)))
+        d.rectangle((c - w / 2, y - 14, c + w / 2, y + 14), fill=(255, 142, 10))
         d.text((c, y), title, font=f, fill=blue, anchor="mm")
 
 
@@ -575,10 +566,11 @@ def play_display(art, d, kids):
         if i:
             d.line((x0 + q * i, y0 + 94, x0 + q * i, y1 - 8), fill=(120, 140, 40), width=1)
     dx, dy = ARC_CENTRE
-    kids.append(entry("preset dial", T("xdial", "dk_xdial"), {"version": 1, "handleName": "Data"},
+    kids.append(entry("preset dial", "xdial", {"version": 1, "handleName": "Data"},
                       "%d %d %d %d" % (dx - DIAL // 2, dy - DIAL // 2, DIAL, DIAL), remap=P("preset"), focus="Yes"))
     for i, (k, cap) in enumerate(PLAY_KEYS):
         key_button(kids, k, 1112 + (i % 2) * 104, 38 + (i // 2) * 67, cap, w=96, h=62, r=16)
+    key_button(kids, "reload_patch", 1112, 239, "RELOAD", w=96, h=62, r=16)
 
 
 KB_ROWS = [("1234567890", ["kb_bksp"]), ("QWERTYUIOP", []), ("ASDFGHJKL-", []), ("ZXCVBNM", ["kb_space"])]
@@ -604,9 +596,9 @@ def keyboard(kids):
     """The naming keyboard for +FAV (Vavra's / Profit-5's): a full-page panel, the name being typed, 42 keys; shown while kb_open = 1,
     over everything else on the page (added last)."""
     ind = ["IndexedEnabling/1/2/Parameter %d" % LOCK.index("kb_open")]
-    im = Image.new("RGB", (1280, 628), T((255, 142, 10), (50, 51, 53)))
+    im = Image.new("RGB", (1280, 628), (255, 142, 10))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((20, 8, 1260, 620), 12, fill=T((48, 150, 168), (34, 108, 116)))
+    d.rounded_rectangle((20, 8, 1260, 620), 12, fill=(48, 150, 168))
     d.text((52, 52), "FAVOURITE NAME", font=F(24, TIT_B), fill=(255, 255, 255), anchor="lm")
     d.rounded_rectangle((300, 24, 1232, 80), 7, fill=(40, 44, 30))
     display(d, 304, 28, 1228, 76)
@@ -636,7 +628,7 @@ def keyboard(kids):
 
 
 def knob_type(key):
-    return ("xknob_red" if key in RED_KNOBS else "xknob") if THEME == "classic" else "dk_xknob"
+    return "xknob_red" if key in RED_KNOBS else "xknob"
 
 
 def stepper(d, kids, cx, cy, w, h, get, prev, nxt):
@@ -679,10 +671,8 @@ def panel(art, logo=False):
             if R > 215 and B < 60 and 95 < G < 175:
                 op[x, y] = 255
     orange = orange.filter(ImageFilter.MinFilter(5))             # keep a little air around captions and rules
-    if THEME == "shadow":
-        art = art.filter(shadow_lut(False))
-    red = Image.new("RGB", (w, h), T((226, 52, 44), (76, 78, 80)))
-    cream = Image.new("RGB", (w, h), T((255, 214, 120), (88, 92, 94)))
+    red = Image.new("RGB", (w, h), (226, 52, 44))
+    cream = Image.new("RGB", (w, h), (255, 214, 120))
     art = Image.composite(red, art, ImageChops.multiply(rings, orange))
     art = Image.composite(cream, art, ImageChops.multiply(sweeps, orange))
     return art
@@ -729,38 +719,6 @@ def tab_art(arts):
     return layers
 
 
-_LUTS = {}
-
-
-def shadow_lut(logo):
-    """The Shadow Edition recolour as a 3D colour table: each colour of the 1.x art is split into its parts (orange panel, dark print,
-    blue print, white) and rebuilt from the Shadow parts (charcoal panel, light grey print, teal, white). logo: the dark parts stay dark
-    (the Xenia logo's outline)."""
-    if logo in _LUTS:
-        return _LUTS[logo]
-    src = [(255, 142, 10), (38, 22, 6), (22, 118, 178), (255, 255, 255)]
-    dst = [(50, 51, 53), (22, 22, 24) if logo else (218, 218, 212), TEAL, (255, 255, 255)]
-    m = [[src[j][i] / 255.0 for j in range(4)] for i in range(3)] + [[1.0] * 4]
-    inv = [[float(i == j) for j in range(4)] for i in range(4)]
-    a = [row[:] for row in m]
-    for c in range(4):                                  # Gauss-Jordan: inv = m^-1
-        piv = max(range(c, 4), key=lambda r: abs(a[r][c]))
-        a[c], a[piv], inv[c], inv[piv] = a[piv], a[c], inv[piv], inv[c]
-        k = a[c][c]
-        a[c] = [v / k for v in a[c]]; inv[c] = [v / k for v in inv[c]]
-        for r in range(4):
-            if r != c:
-                f = a[r][c]
-                a[r] = [x - f * y for x, y in zip(a[r], a[c])]; inv[r] = [x - f * y for x, y in zip(inv[r], inv[c])]
-
-    def f(r, g, b):
-        wts = [max(0.0, sum(inv[i][j] * v for j, v in enumerate((r, g, b, 1.0)))) for i in range(4)]
-        for i, cut in ((1, 0.12), (2, 0.14), (3, 0.14)):   # the orange's grain and gradient: a flat charcoal, no stray grey / teal / white
-            wts[i] = max(0.0, (wts[i] - cut) / (1 - cut))
-        t = sum(wts) or 1.0
-        return tuple(sum(wts[i] * dst[i][ch] for i in range(4)) / t / 255.0 for ch in range(3))
-    _LUTS[logo] = ImageFilter.Color3DLUT.generate(33, f)
-    return _LUTS[logo]
 
 
 def lens(art, rect, window, pill=False):
@@ -778,8 +736,8 @@ def lens(art, rect, window, pill=False):
             d.rounded_rectangle(box, (h // 2 - i) * S, fill=col)
         else:
             d.ellipse(box, fill=col)
-    shape(0, T((96, 100, 176), (60, 104, 122)) + (255,))   # a thin rim, then the flat glass: printed flush with the panel
-    shape(2, T((160, 166, 240), (142, 198, 214)) + (255,))  # (Shadow Edition: the cyan glass)
+    shape(0, (96, 100, 176) + (255,))   # a thin rim, then the flat glass: printed flush with the panel
+    shape(2, (160, 166, 240) + (255,))
     wx0, wy0, wx1, wy1 = [(v - o) * S for v, o in zip(window, (x0, y0, x0, y0))]
     m = 7 * S
     d = ImageDraw.Draw(im)
@@ -879,9 +837,9 @@ def banks_page(fn):
     def heading(x0, x1, y, title):
         tw = int(hf.getlength(title))
         cx = (x0 + x1) // 2
-        d.line((x0, y, cx - tw // 2 - 12, y), fill=T(BLUE, TEAL), width=2)
-        d.line((cx + tw // 2 + 12, y, x1, y), fill=T(BLUE, TEAL), width=2)
-        d.text((cx, y), title, font=hf, fill=T(BLUE, TEAL), anchor="mm")
+        d.line((x0, y, cx - tw // 2 - 12, y), fill=BLUE, width=2)
+        d.line((cx + tw // 2 + 12, y, x1, y), fill=BLUE, width=2)
+        d.text((cx, y), title, font=hf, fill=BLUE, anchor="mm")
 
     # header: the red bezel of PLAY's LCD: one display (bank | sound, with step arrows), RANDOM and the favourite keys
     lens(art, (2, 0, 840, 70), (58, 15, 790, 55), pill=True)
@@ -908,8 +866,7 @@ def banks_page(fn):
     smoke = style in ("smoke", "clear")
     # smoke: a faint see-through pane with a fine edge, light print; clear: only the fine edge. Selected = a lit LED and a light frame
     a_fill = 0 if style == "clear" else 1
-    SM_FILL, SM_EDGE, SM_TEXT, SM_SEL = T(((40, 14, 0, 30 * a_fill), (70, 24, 0, 110), "fffff6dc", (255, 240, 200)),
-                                          ((255, 255, 255, 10 * a_fill), (255, 255, 255, 60), "ffe6e6e0", TEAL))
+    SM_FILL, SM_EDGE, SM_TEXT, SM_SEL = ((40, 14, 0, 30 * a_fill), (70, 24, 0, 110), "fffff6dc", (255, 240, 200))
     layer = Image.new("RGBA", art.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
     on_cache = {}
@@ -957,7 +914,7 @@ def banks_page(fn):
         else:
             flat_tile(x0 + aw, y0, w - 2 * aw, h)
             p.kids.append(label("%d %d %d %d" % (x0 + aw, y0, w - 2 * aw, h), get, 22, "ff1f2414"))
-            ink = T(TILE_SEL, (210, 210, 204))
+            ink = TILE_SEL
         for k, bx, dr in ((prev, x0, -1), (nxt, x0 + w - aw, 1)):
             c, yy, sz = bx + aw // 2, y0 + h // 2, 10
             d.polygon([(c + dr * sz * 0.7, yy), (c - dr * sz * 0.7, yy - sz), (c - dr * sz * 0.7, yy + sz)], fill=ink)
@@ -968,12 +925,12 @@ def banks_page(fn):
     for i in range(10):
         tile("bank_slot_%d" % (i + 1), 20, 112 + 45 * i, 280, 41)
     page_stepper(160, 584, 280, 40, "bank_page_text", "bank_page_prev", "bank_page_next")
-    d.line((312, 84, 312, 616), fill=T(BLUE, TEAL), width=2)
+    d.line((312, 84, 312, 616), fill=BLUE, width=2)
     # sounds of the current bank, 30 per page (down the columns), the page stepper on the heading line
     hf2 = hf
-    d.line((326, 92, 470, 92), fill=T(BLUE, TEAL), width=2)
-    d.text((540, 92), "Sounds", font=hf2, fill=T(BLUE, TEAL), anchor="mm")
-    d.text((782, 75), "PAD FAVOURITES", font=F(15), fill=T(BLUE, TEAL), anchor="mt")
+    d.line((326, 92, 470, 92), fill=BLUE, width=2)
+    d.text((540, 92), "Sounds", font=hf2, fill=BLUE, anchor="mm")
+    d.text((782, 75), "PAD FAVOURITES", font=F(15), fill=BLUE, anchor="mt")
     labels = ("OFF", "1-16", "17-32", "33-48", "49-64")
     for i, caption in enumerate(labels):
         x, w, h = 625 + i * 63, 60, 31
@@ -1074,8 +1031,8 @@ def preview(pages, defs, open_list=None, suffix="", keyboard=False):
                 continue
             if cd["type"] == "Image":
                 preview_image(im, cd["data"], (x, y, w, h))
-            if cd["type"] in ("xknob", "xknob_red", "dk_xknob", "xdial", "dk_xdial", "xknob_big", "dk_xknob_big"):
-                frame = 20 if cd["type"] in ("xdial", "dk_xdial") else 60
+            if cd["type"] in ("xknob", "xknob_red", "xdial", "xknob_big"):
+                frame = 20 if cd["type"] == "xdial" else 60
                 for layer in defs[cd["type"]]["componentsData"]:
                     data = layer["componentData"]["data"]
                     left, top, width, height = map(int, layer["bounds"]["bounds"].split())
@@ -1147,45 +1104,29 @@ def main():
     os.makedirs(OUT)
     save(Image.new("RGBA", (8, 8), (0, 0, 0, 0)), CLEAR)
     spec, _ = parse_layout()
-    global THEME
-    passes, art_defs = {}, []
-    for THEME in ("classic", "shadow"):   # every page twice: the skin parameter shows one set (one TUI.json, no skin files to swap)
-        knob_strip()
-        pages, arts = [], {}
-        for fn, name in enumerate(TAB_ORDER):
-            if name == "BANKS":
-                p, art = banks_page(fn)
-                ps = [p]
-            else:
-                ps, art = layout_tab(name, fn, spec[name])
-            arts[name] = art
-            pages += ps
-        layers = tab_art(arts)
-        backgrounds = {}
-        for name, artwork in layers.items():
-            if len(artwork) == 1:
-                backgrounds[name] = artwork[0]
-            else:
-                key = "chassis " + THEME + " " + name
-                art_defs.append({"key": key, "value": component(artwork, ignore=True)})
-                backgrounds[name] = entry("bg", key, {"version": 1, "handleName": "Data"}, "0 0 1280 628")
-        for page in pages:
-            page.art = layers[page.name]
-        passes[THEME] = (pages, [p.tab(backgrounds[p.name]) for p in pages])
-    THEME = "classic"
-    pages, tabs = passes["classic"]
-    shadow_pages, shadow_tabs = passes["shadow"]
-    skin = LOCK.index("skin")
-    for t, sh in zip(tabs, shadow_tabs):
-        merged = []
-        for which, tab in ((0, t), (1, sh)):
-            for e in tab["componentDefinition"]["componentsData"]:
-                b = e["bounds"].copy()
-                b["version"] = 2
-                b["additionalInvalidatingHandles"] = b.get("additionalInvalidatingHandles", []) + [
-                    "IndexedEnabling/%d/2/Parameter %d" % (which, skin)]
-                merged.append(dict(e, bounds=b))
-        t["componentDefinition"]["componentsData"] = merged
+    art_defs = []
+    knob_strip()
+    pages, arts = [], {}
+    for fn, name in enumerate(TAB_ORDER):
+        if name == "BANKS":
+            p, art = banks_page(fn)
+            ps = [p]
+        else:
+            ps, art = layout_tab(name, fn, spec[name])
+        arts[name] = art
+        pages += ps
+    layers = tab_art(arts)
+    backgrounds = {}
+    for name, artwork in layers.items():
+        if len(artwork) == 1:
+            backgrounds[name] = artwork[0]
+        else:
+            key = "chassis classic " + name
+            art_defs.append({"key": key, "value": component(artwork, ignore=True)})
+            backgrounds[name] = entry("bg", key, {"version": 1, "handleName": "Data"}, "0 0 1280 628")
+    for page in pages:
+        page.art = layers[page.name]
+    tabs = [p.tab(backgrounds[p.name]) for p in pages]
     repl = [{"key": P(k), "value": PARAMS[k]["options"]} for k in POPUPS]
     defs = definitions() + art_defs + [{"key": k, "value": v[2]} for k, v in PICK_DEFS.items()]
     tui = {"pageData": {"version": 1, "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": defs},
@@ -1193,12 +1134,10 @@ def main():
     if "--preview" in sys.argv:
         dd = {x["key"]: x["value"] for x in defs}
         preview(pages, dd)
-        preview(shadow_pages, dd, suffix="_shadow")
         preview([p for p in pages if p.name == "OSC"], dd, open_list=POPUPS.index("Wave") + 1)
         preview([p for p in pages if p.name == "SLOTS 1-8"], dd, open_list=POPUPS.index("Slot1Destination") + 1)
         preview([p for p in pages if p.name == "PLAY"], dd, open_list=POPUPS.index("EffectType") + 1)
         preview([p for p in pages if p.name == "PLAY"], dd, keyboard=True, suffix="_keyboard")
-        preview([p for p in shadow_pages if p.name == "PLAY"], dd, open_list=POPUPS.index("EffectType") + 1, suffix="_shadow")
     open(os.path.join(OUT, "TUI.json"), "w").write(dump(deduplicate_images(tui)) + "\n")
     open(os.path.join(OUT, "Q-Links.json"), "w").write(dump(qlinks_for(pages)) + "\n")
     bad = [f for f in os.listdir(OUT) if re.search(r'[<>:"/\\|?*]', f)]
